@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI Tag Remover</title>
+<!-- home-screen app (iPhone / Android browsers) -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AI Tag Remover">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#171a21">
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#262b36; --text:#e6e8ee; --muted:#8a93a6; --accent:#6d8cff; --ok:#3ecf8e; --warn:#ffb547; --bad:#ff6b6b; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:system-ui, Roboto, sans-serif; background:var(--bg); color:var(--text); padding-bottom:env(safe-area-inset-bottom); }
+  header { position:sticky; top:0; z-index:5; background:var(--panel); border-bottom:1px solid var(--line); padding:calc(env(safe-area-inset-top) + 12px) 14px 0; }
+  header h1 { font-size:17px; margin:0 0 10px; }
+  .tabs { display:flex; gap:6px; }
+  .tabs button { flex:1; background:none; border:0; border-bottom:3px solid transparent; color:var(--muted); padding:10px; font-size:15px; }
+  .tabs button.active { color:var(--text); border-color:var(--accent); }
+  main { padding:14px; }
+  .page { display:none; } .page.active { display:block; }
+  .sub { color:var(--muted); font-size:13px; margin:0 0 12px; line-height:1.4; }
+  .btn { background:#222736; color:var(--text); border:1px solid var(--line); border-radius:10px; padding:12px 14px; font-size:15px; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  .btn:disabled { opacity:.45; }
+  .btn.small { padding:7px 10px; font-size:13px; border-radius:8px; }
+  .pick { width:100%; margin-bottom:12px; }
+  .opts { display:flex; flex-direction:column; gap:10px; margin:6px 0 12px; font-size:14px; }
+  .opts label { display:flex; gap:10px; align-items:center; }
+  .opts input { width:20px; height:20px; }
+  .opts select { background:#222736; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; font-size:14px; flex:1; }
+  .meta { margin:6px 0 0; padding-left:16px; max-height:110px; overflow:auto; }
+  .go { width:100%; }
+  .status { color:var(--muted); font-size:13px; margin:10px 0; min-height:18px; }
+  .bar { height:6px; background:#222736; border-radius:6px; overflow:hidden; margin-top:6px; display:none; }
+  .bar div { height:100%; width:0; background:var(--accent); transition:width .2s; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px; margin-bottom:12px; }
+  .stage { position:relative; line-height:0; background:#000; border-radius:8px; overflow:hidden; touch-action:none; }
+  .stage img, .stage video { width:100%; display:block; }
+  .stage canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .name { font-size:12px; color:var(--muted); margin:8px 0 4px; word-break:break-all; }
+  .tag { display:inline-block; font-size:12px; padding:3px 8px; border-radius:20px; margin:2px 4px 2px 0; }
+  .tag.bad { background:#3a1f22; color:var(--bad); } .tag.ok { background:#16302a; color:var(--ok); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .hint { color:var(--muted); font-size:12px; }
+  .logo { font-size:12px; color:var(--warn); margin-top:6px; }
+  .result { display:flex; gap:10px; align-items:flex-start; }
+  .result .thumb { width:96px; border-radius:8px; background:#000; flex-shrink:0; }
+  .result .body { flex:1; min-width:0; font-size:13px; }
+  #loading { position:fixed; inset:0; background:var(--bg); display:flex; align-items:center; justify-content:center; flex-direction:column; gap:10px; z-index:10; color:var(--muted); }
+</style>
+</head>
+<body>
+<div id="loading">Loading tools...</div>
+<header>
+  <h1>AI Tag Remover</h1>
+  <div class="tabs"><button data-page="images" class="active">Photos</button><button data-page="videos">Videos</button></div>
+</header>
+<main>
+  <section class="page active" id="page-images"></section>
+  <section class="page" id="page-videos"></section>
+</main>
+
+<template id="tpl">
+  <p class="sub"></p>
+  <button class="btn pick"></button><input type="file" multiple hidden>
+  <div class="opts">
+    <label>Upscale <select class="upscale">
+      <option value="1">Off (original quality, untouched)</option>
+      <option value="1.5">1.5x (natural Lanczos)</option>
+      <option value="2">2x (natural Lanczos)</option>
+    </select></label>
+    <label><input type="checkbox" class="brand" checked> Add @avikaslife tag over removed logos</label>
+  </div>
+  <p class="hint">A known logo is found automatically and marked in red. You can also drag a box over any logo with your finger. No box = picture untouched, only hidden tags removed.</p>
+  <div class="cards"></div>
+  <div class="row" style="margin-bottom:8px"><span class="count hint"></span></div>
+  <button class="btn primary go" disabled>Remove tags &amp; save</button>
+  <button class="btn reset" style="width:100%;margin-top:8px">Clear all</button>
+  <div class="bar"><div></div></div>
+  <div class="status"></div>
+  <div class="results"></div>
+</template>
+
+<script src="lib/opencv.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
