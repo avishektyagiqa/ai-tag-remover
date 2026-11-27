@@ -64,7 +64,8 @@ export function setupProfileMenu(btn) {
       <details style="margin-top:14px"><summary class="hint">Helper connection ${cfg().url ? "✓" : "(needed once)"}</summary>
         <label class="hint">Helper address</label><input class="inp h-url" placeholder="https://aitr-helper.yourname.workers.dev" value="${esc(cfg().url)}">
         <label class="hint">App key</label><input class="inp h-key" type="password" placeholder="app key" value="${esc(cfg().key)}">
-        <button class="btn small save-h">Save</button> <span class="hint h-msg"></span></details></div>`;
+        <button class="btn small save-h">Save</button> <span class="hint h-msg"></span></details>
+      <p class="hint appver" style="text-align:center;margin:12px 0 0">App version ${window.AITR_VERSION || ""}</p></div>`;
     sheet.hidden = false;
     sheet.querySelector(".x-close").onclick = close;
     sheet.querySelectorAll(".prow").forEach((r) => (r.onclick = (e) => { if (e.target.closest(".rmp")) return; profiles.select(r.dataset.id); drawBtn(); close(); }));

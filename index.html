@@ -71,6 +71,7 @@
   .prow { display:flex; align-items:center; gap:10px; padding:8px; border-radius:10px; border:1px solid transparent; cursor:pointer; }
   .prow.cur { border-color:var(--accent); background:#1d2232; }
   .who { padding:8px 10px; }
+  .updbar { position:fixed; left:0; right:0; bottom:0; background:var(--accent); color:#fff; text-align:center; padding:12px; z-index:30; font-weight:600; }
   #loading { position:fixed; inset:0; background:var(--bg); display:flex; align-items:center; justify-content:center; flex-direction:column; gap:10px; z-index:10; color:var(--muted); }
 </style>
 </head>
@@ -85,6 +86,7 @@
   <section class="page" id="page-videos"></section>
   <section class="page" id="page-schedule"></section>
   <section class="page" id="page-comments"></section>
+  <p class="hint appver" style="text-align:center;margin-top:24px"></p>
 </main>
 
 <template id="tpl">

@@ -233,7 +233,27 @@ function setupPage(kind) {
   }
 }
 
-if (!native() && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+// ---------------------------------------------------------------- version + automatic updates (home-screen app)
+export const APP_VERSION = "6";
+window.AITR_VERSION = APP_VERSION;
+document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
+if (!native() && "serviceWorker" in navigator) {
+  // when a newer version has been downloaded and takes over, reload once so it shows immediately
+  let reloaded = false;
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController || reloaded) return;
+    reloaded = true;
+    const n = document.createElement("div"); n.className = "updbar"; n.textContent = "Updating to the new version...";
+    document.body.appendChild(n); setTimeout(() => location.reload(), 600);
+  });
+  navigator.serviceWorker.register("sw.js").then((reg) => {
+    // check for a new version every time the app is opened or brought back to the front
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
+    setInterval(check, 30 * 60e3);
+  }).catch(() => {});
+}
 ready().then(() => {
   setupPage("images"); setupPage("videos");
   const menu = setupProfileMenu(document.getElementById("profileBtn"));
