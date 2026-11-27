@@ -60,13 +60,24 @@
   .pk .x { position:absolute; top:2px; right:2px; background:rgba(0,0,0,.7); color:#fff; border:0; border-radius:50%; width:24px; height:24px; }
   .sug { text-align:left; }
   a.btn { text-decoration:none; display:inline-block; }
+  .topbar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+  .topbar h1 { margin:0; }
+  .pbtn { display:flex; align-items:center; gap:6px; background:#222736; border:1px solid var(--line); color:var(--text); border-radius:20px; padding:3px 10px 3px 3px; font-size:13px; max-width:55%; }
+  .pbtn .pname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .av { display:inline-block; width:32px; height:32px; line-height:32px; border-radius:50%; background:linear-gradient(135deg,#6d8cff,#c86dff); color:#fff; text-align:center; font-weight:700; flex-shrink:0; }
+  .sheet { position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:20; display:flex; align-items:flex-start; justify-content:center; padding:calc(env(safe-area-inset-top) + 60px) 12px 12px; }
+  .sheet[hidden] { display:none; }
+  .sheet-box { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px; width:100%; max-width:460px; max-height:85vh; overflow:auto; }
+  .prow { display:flex; align-items:center; gap:10px; padding:8px; border-radius:10px; border:1px solid transparent; cursor:pointer; }
+  .prow.cur { border-color:var(--accent); background:#1d2232; }
+  .who { padding:8px 10px; }
   #loading { position:fixed; inset:0; background:var(--bg); display:flex; align-items:center; justify-content:center; flex-direction:column; gap:10px; z-index:10; color:var(--muted); }
 </style>
 </head>
 <body>
 <div id="loading">Loading tools...</div>
 <header>
-  <h1>AI Tag Remover</h1>
+  <div class="topbar"><h1>AI Tag Remover</h1><button class="pbtn" id="profileBtn" aria-label="Profiles"></button></div>
   <div class="tabs"><button data-page="images" class="active">Photos</button><button data-page="videos">Videos</button><button data-page="schedule">Schedule</button><button data-page="comments">Comments</button></div>
 </header>
 <main>

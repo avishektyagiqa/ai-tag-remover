@@ -1,12 +1,15 @@
-// Instagram tabs: Schedule (posts at a chosen time) + Comments (reply / hide / delete on your posts).
-// Talks only to your own helper (Cloudflare), which talks to Instagram.
+// Instagram features: profiles (up to 5, top-right menu), Schedule tab, Comments tab.
+// Talks only to your own helper (Cloudflare), which talks to Instagram. Passwords go only to
+// Instagram's own login page; the app never sees them, and never holds Instagram tokens.
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const LS = { url: "aitr.helperUrl", key: "aitr.appKey", captions: "aitr.captions", used: "aitr.usedReplies" };
+const LS = { url: "aitr.helperUrl", key: "aitr.appKey", profile: "aitr.profile", captions: "aitr.captions", used: "aitr.usedReplies" };
 const cfg = () => ({ url: (localStorage.getItem(LS.url) || "").replace(/\/+$/, ""), key: localStorage.getItem(LS.key) || "" });
+const native = () => window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function api(method, path, body, raw) {
   const { url, key } = cfg();
-  if (!url || !key) throw new Error("Connect the helper first (Settings at the top of the Schedule tab).");
+  if (!url || !key) throw new Error("Connect the helper first: profile button (top right) → Helper connection.");
   const headers = { "X-App-Key": key };
   let data;
   if (raw) { data = raw.blob; headers["X-Media-Type"] = raw.type; headers["Content-Type"] = "application/octet-stream"; }
@@ -17,6 +20,112 @@ async function api(method, path, body, raw) {
   const out = await res.json().catch(() => ({}));
   if (!res.ok || out.error) throw new Error(out.error || `Helper error ${res.status}`);
   return out;
+}
+
+// ---------------------------------------------------------------- profiles
+export const profiles = {
+  list: [], max: 5, loginReady: false,
+  current() { return this.list.find((p) => p.userId === localStorage.getItem(LS.profile)) || this.list[0] || null; },
+  q() { const c = this.current(); if (!c) throw new Error("Add an Instagram profile first (profile button, top right)."); return `profile=${c.userId}`; },
+  async load() {
+    if (!cfg().url) { this.list = []; return; }
+    const r = await api("GET", "/api/profiles");
+    this.list = r.profiles; this.max = r.max; this.loginReady = r.loginReady;
+    if (this.list.length && !this.list.some((p) => p.userId === localStorage.getItem(LS.profile))) localStorage.setItem(LS.profile, this.list[0].userId);
+  },
+  select(uid) { localStorage.setItem(LS.profile, uid); window.dispatchEvent(new Event("profilechange")); },
+};
+
+const avatar = (p, size = 32) => p && p.picture
+  ? `<img src="${esc(p.picture)}" style="width:${size}px;height:${size}px;border-radius:50%;object-fit:cover" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'av',textContent:'${esc((p.username || "?")[0].toUpperCase())}'}))">`
+  : `<span class="av" style="width:${size}px;height:${size}px;line-height:${size}px">${esc(p ? (p.username || "?")[0].toUpperCase() : "+")}</span>`;
+
+// top-right button + the profile sheet (list, add profile -> login page, helper connection)
+export function setupProfileMenu(btn) {
+  const sheet = document.createElement("div"); sheet.className = "sheet"; sheet.hidden = true;
+  document.body.appendChild(sheet);
+  const drawBtn = () => {
+    const c = profiles.current();
+    btn.innerHTML = c ? `${avatar(c, 26)}<span class="pname">@${esc(c.username)}</span>` : `${avatar(null, 26)}<span class="pname">Profile</span>`;
+  };
+  async function refresh() { try { await profiles.load(); } catch (e) { /* shown in the sheet */ } drawBtn(); }
+  const close = () => { sheet.hidden = true; };
+
+  function showList(msg = "") {
+    const c = profiles.current(), full = profiles.list.length >= profiles.max;
+    sheet.innerHTML = `<div class="sheet-box">
+      <div class="row" style="justify-content:space-between;margin:0 0 8px"><b>Profiles</b><button class="btn small x-close">Close</button></div>
+      ${msg ? `<p class="hint" style="color:var(--warn)">${esc(msg)}</p>` : ""}
+      ${profiles.list.map((p) => `<div class="prow ${c && p.userId === c.userId ? "cur" : ""}" data-id="${p.userId}">
+          ${avatar(p, 40)}<div style="flex:1;min-width:0"><b>@${esc(p.username)}</b>
+          <div class="hint">${p.tokenError ? `<span style="color:var(--bad)">Login problem - add it again</span>` : c && p.userId === c.userId ? "Selected ✓" : "Tap to switch"}</div></div>
+          <button class="btn small rmp" data-id="${p.userId}" data-name="${esc(p.username)}">Remove</button></div>`).join("") || `<p class="hint">No profiles yet.</p>`}
+      <button class="btn primary addp" style="width:100%;margin-top:10px" ${full ? "disabled" : ""}>+ Add profile ${full ? `(max ${profiles.max})` : `(${profiles.list.length}/${profiles.max})`}</button>
+      <details style="margin-top:14px"><summary class="hint">Helper connection ${cfg().url ? "✓" : "(needed once)"}</summary>
+        <label class="hint">Helper address</label><input class="inp h-url" placeholder="https://aitr-helper.yourname.workers.dev" value="${esc(cfg().url)}">
+        <label class="hint">App key</label><input class="inp h-key" type="password" placeholder="app key" value="${esc(cfg().key)}">
+        <button class="btn small save-h">Save</button> <span class="hint h-msg"></span></details></div>`;
+    sheet.hidden = false;
+    sheet.querySelector(".x-close").onclick = close;
+    sheet.querySelectorAll(".prow").forEach((r) => (r.onclick = (e) => { if (e.target.closest(".rmp")) return; profiles.select(r.dataset.id); drawBtn(); close(); }));
+    sheet.querySelectorAll(".rmp").forEach((b) => (b.onclick = async () => {
+      if (!confirm(`Remove @${b.dataset.name} from the app? Its scheduled posts that haven't gone out yet will be cancelled. (Nothing changes on Instagram itself.)`)) return;
+      try { await api("DELETE", `/api/profiles/${b.dataset.id}`); await refresh(); window.dispatchEvent(new Event("profilechange")); showList(); } catch (e) { alert(e.message); }
+    }));
+    sheet.querySelector(".addp").onclick = () => (cfg().url ? showLogin() : showList("Fill in the helper connection below first."));
+    sheet.querySelector(".save-h").onclick = async () => {
+      localStorage.setItem(LS.url, sheet.querySelector(".h-url").value.trim()); localStorage.setItem(LS.key, sheet.querySelector(".h-key").value.trim());
+      try { await profiles.load(); drawBtn(); window.dispatchEvent(new Event("profilechange")); showList(); }
+      catch (e) { sheet.querySelector(".h-msg").textContent = e.message; }
+    };
+  }
+
+  // the login page: Instagram's own login opens; when done, the new profile appears here
+  function showLogin() {
+    sheet.innerHTML = `<div class="sheet-box">
+      <div class="row" style="justify-content:space-between;margin:0 0 8px"><b>Add profile</b><button class="btn small back">← Back</button></div>
+      <div style="text-align:center;padding:10px 0">
+        <div style="font-size:42px">📸</div>
+        <p>Log in to the Instagram account you want to add.</p>
+        <p class="hint">Instagram's own login page opens. Your password goes only to Instagram - this app never sees it.
+        The account must be a Professional (Creator/Business) account.</p>
+        <button class="btn primary go-login" style="width:100%">Log in with Instagram</button>
+        <p class="hint l-msg" style="margin-top:12px"></p>
+      </div>
+      <details><summary class="hint">Or paste a token from Meta's dashboard</summary>
+        <input class="inp tok" type="password" placeholder="token"><button class="btn small use-tok">Add with token</button></details></div>`;
+    const msg = (t, c) => { const m = sheet.querySelector(".l-msg"); m.textContent = t; m.style.color = c || ""; };
+    let polling = true;
+    sheet.querySelector(".back").onclick = () => { polling = false; showList(); };
+    sheet.querySelector(".go-login").onclick = async () => {
+      try {
+        if (!profiles.loginReady) await profiles.load();
+        const { url, state } = await api("POST", "/api/login/start");
+        if (native() && window.Capacitor.Plugins.Browser) await window.Capacitor.Plugins.Browser.open({ url });
+        else window.open(url, "_blank");
+        msg("Waiting for you to log in on Instagram... come back here when it says the profile was added.");
+        for (let i = 0; i < 300 && polling; i++) {          // up to 10 minutes
+          await sleep(2000);
+          const st = await api("GET", `/api/login/status?state=${state}`).catch(() => ({ status: "waiting" }));
+          if (st.status === "done") {
+            if (native() && window.Capacitor.Plugins.Browser) window.Capacitor.Plugins.Browser.close().catch(() => {});
+            await profiles.load(); profiles.select(st.userId); drawBtn();
+            msg(`@${st.username} added ✓`, "var(--ok)"); await sleep(1200); showList(); return;
+          }
+          if (st.status === "error" || st.status === "expired") { msg(st.error || "Login expired - try again.", "var(--bad)"); return; }
+        }
+      } catch (e) { msg(e.message, "var(--bad)"); }
+    };
+    sheet.querySelector(".use-tok").onclick = async () => {
+      try { const p = await api("POST", "/api/connect", { token: sheet.querySelector(".tok").value.trim() }); await profiles.load(); profiles.select(p.userId); drawBtn(); showList(); }
+      catch (e) { msg(e.message, "var(--bad)"); }
+    };
+  }
+
+  btn.onclick = async () => { await refresh(); showList(); };
+  sheet.onclick = (e) => { if (e.target === sheet) close(); };
+  refresh();
+  return { refresh, open: async () => { await refresh(); showList(); } };
 }
 
 // ---------------------------------------------------------------- media preparation
@@ -63,18 +172,18 @@ function remember(reply) {
   localStorage.setItem(LS.used, JSON.stringify(used.slice(-40)));
 }
 
+const whoLine = (menu) => {
+  const c = profiles.current();
+  const el = document.createElement("div"); el.className = "card who";
+  el.innerHTML = c ? `<div style="display:flex;align-items:center;gap:10px">${avatar(c, 34)}<div style="flex:1">Working on <b>@${esc(c.username)}</b></div><button class="btn small sw">Switch</button></div>`
+    : `<div>No Instagram profile yet.</div><button class="btn primary sw" style="width:100%;margin-top:8px">+ Add profile</button>`;
+  el.querySelector(".sw").onclick = () => menu.open();
+  return el;
+};
+
 // ---------------------------------------------------------------- Schedule tab
-export function setupSchedule(root, getCleaned) {
-  root.innerHTML = `
-  <details class="card settings"><summary><b>Settings</b> <span class="hint conn">not connected</span></summary>
-    <p class="hint">One-time setup: your helper's address and app key (from the setup steps), then your Instagram token from Meta's dashboard.</p>
-    <label class="hint">Helper address</label><input class="inp h-url" placeholder="https://aitr-helper.yourname.workers.dev">
-    <label class="hint">App key</label><input class="inp h-key" type="password" placeholder="app key">
-    <button class="btn small save-h">Save</button>
-    <label class="hint" style="margin-top:10px;display:block">Instagram token (from Meta's dashboard)</label><input class="inp ig-tok" type="password" placeholder="paste token">
-    <button class="btn small connect">Connect Instagram</button>
-    <div class="hint acct"></div>
-  </details>
+export function setupSchedule(root, getCleaned, menu) {
+  root.innerHTML = `<div class="who-slot"></div><div class="sched-body">
   <div class="card">
     <b>New post</b>
     <div class="opts" style="margin-top:8px">
@@ -87,27 +196,15 @@ export function setupSchedule(root, getCleaned) {
     <div class="row"><select class="inp saved"><option value="">Saved captions & hashtag sets...</option></select><button class="btn small save-cap">Save this caption</button></div>
     <label class="hint">When</label><input class="inp when" type="datetime-local">
     <div class="row"><button class="btn primary sched" style="flex:1">Schedule</button><button class="btn now">Post now</button></div>
-    <div class="status s-status"></div>
+    <div class="status s-status"></div><div class="hint quota"></div>
   </div>
-  <div class="row" style="justify-content:space-between"><b>Your posts</b><button class="btn small refresh">Refresh</button></div>
-  <div class="plist"></div>`;
+  <div class="row" style="justify-content:space-between"><b class="ptitle">Posts</b><button class="btn small refresh">Refresh</button></div>
+  <div class="plist"></div></div>`;
   const $ = (s) => root.querySelector(s);
   let picked = [];
-  const conn = $(".conn"), st = (t) => ($(".s-status").textContent = t || "");
-  $(".h-url").value = cfg().url; $(".h-key").value = cfg().key;
+  const st = (t) => ($(".s-status").textContent = t || "");
   const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0);
   $(".when").value = new Date(d - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
-
-  async function status() {
-    try {
-      const s = await api("GET", "/api/status");
-      conn.textContent = s.connected ? `@${s.username}` : "helper OK - Instagram not connected";
-      $(".acct").innerHTML = s.connected ? `Connected as <b>@${esc(s.username)}</b> (${esc(s.accountType || "")}). Login renews automatically${s.tokenExpiresAt ? `; current one valid until ${new Date(s.tokenExpiresAt).toLocaleDateString()}` : ""}.${s.tokenError ? ` <span style="color:var(--bad)">Renewal problem: ${esc(s.tokenError)}</span>` : ""}${s.publishingLimit ? `<br>Posts used today: ${s.publishingLimit.quota_usage}/${s.publishingLimit.config?.quota_total ?? "?"}` : ""}` : "";
-      if (!s.connected) root.querySelector(".settings").open = true;
-    } catch (e) { conn.textContent = "not connected"; $(".acct").textContent = e.message; root.querySelector(".settings").open = true; }
-  }
-  $(".save-h").onclick = () => { localStorage.setItem(LS.url, $(".h-url").value.trim()); localStorage.setItem(LS.key, $(".h-key").value.trim()); status(); list(); };
-  $(".connect").onclick = async () => { try { const r = await api("POST", "/api/connect", { token: $(".ig-tok").value.trim() }); $(".ig-tok").value = ""; alert(`Connected to @${r.username}`); status(); } catch (e) { alert(e.message); } };
 
   // captions
   const caps = () => JSON.parse(localStorage.getItem(LS.captions) || "[]");
@@ -137,16 +234,19 @@ export function setupSchedule(root, getCleaned) {
 
   async function submit(now) {
     const type = $(".ptype").value, caption = $(".caption").value;
+    let pq; try { pq = profiles.q(); } catch (e) { return alert(e.message); }
     if (!picked.length) return alert("Add a photo or video first.");
     const when = now ? null : new Date($(".when").value);
     if (!now && (isNaN(when) || when < Date.now() - 60e3)) return alert("Pick a time in the future (or use Post now).");
+    const who = profiles.current();
+    if (now && !confirm(`Post this now on @${who.username}?`)) return;
     $(".sched").disabled = $(".now").disabled = true;
     try {
       const media = [];
       for (let i = 0; i < picked.length; i++) { st(`Uploading ${i + 1}/${picked.length}...`); media.push(await api("POST", "/api/media", undefined, { blob: picked[i].blob, type: picked[i].type })); }
       st("Scheduling...");
-      await api("POST", "/api/posts", { type, media, caption, publishAt: now ? undefined : when.toISOString() });
-      st(now ? "Sent - it will appear on Instagram within a few minutes." : `Scheduled for ${when.toLocaleString()}.`);
+      await api("POST", "/api/posts", { profile: pq.split("=")[1], type, media, caption, publishAt: now ? undefined : when.toISOString() });
+      st(now ? `Sent - it will appear on @${who.username} within a few minutes.` : `Scheduled for ${when.toLocaleString()} on @${who.username}.`);
       picked = []; drawPicked(); $(".caption").value = ""; count(); list();
     } catch (e) { st("Error: " + e.message); }
     $(".sched").disabled = $(".now").disabled = false;
@@ -156,51 +256,60 @@ export function setupSchedule(root, getCleaned) {
 
   const LABEL = { scheduled: ["Scheduled", "var(--accent)"], processing: ["Posting...", "var(--warn)"], published: ["Posted ✓", "var(--ok)"], failed: ["Failed", "var(--bad)"], cancelled: ["Cancelled", "var(--muted)"] };
   async function list() {
+    const c = profiles.current();
+    $(".who-slot").replaceChildren(whoLine(menu));
+    $(".sched-body").style.display = c ? "" : "none";
+    if (!c) return;
+    $(".ptitle").textContent = `Posts on @${c.username}`;
     try {
-      const posts = await api("GET", "/api/posts");
-      // upcoming first (soonest on top), then everything else (newest on top)
+      const posts = await api("GET", `/api/posts?${profiles.q()}`);
       const up = posts.filter((p) => p.status === "scheduled" || p.status === "processing").sort((a, b) => a.publishAt - b.publishAt);
       const rest = posts.filter((p) => !up.includes(p)).sort((a, b) => (b.publishedAt || b.publishAt) - (a.publishedAt || a.publishAt));
       $(".plist").innerHTML = posts.length ? [...up, ...rest].map((p) => {
-        const [l, c] = LABEL[p.status] || [p.status, ""];
-        return `<div class="card"><div class="row" style="justify-content:space-between;margin:0"><b>${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])} - ${new Date(p.publishedAt || p.publishAt).toLocaleString()}</b><span style="color:${c}">${l}</span></div>
+        const [l, col] = LABEL[p.status] || [p.status, ""];
+        return `<div class="card"><div class="row" style="justify-content:space-between;margin:0"><b>${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])} - ${new Date(p.publishedAt || p.publishAt).toLocaleString()}</b><span style="color:${col}">${l}</span></div>
           <div class="hint">${esc((p.caption || "").slice(0, 120))}</div>
           ${p.error ? `<div class="hint" style="color:var(--bad)">${esc(p.error)}</div>` : ""}
           <div class="row">${p.permalink ? `<a class="btn small" href="${esc(p.permalink)}" target="_blank" rel="noopener">Open on Instagram</a>` : ""}
           ${p.status === "scheduled" || p.status === "failed" ? `<button class="btn small pnow" data-id="${p.id}">Post now</button>` : ""}
           ${p.status !== "processing" ? `<button class="btn small pdel" data-id="${p.id}">${p.status === "scheduled" ? "Cancel" : "Remove from list"}</button>` : ""}</div></div>`;
-      }).join("") : `<p class="hint">No posts yet.</p>`;
+      }).join("") : `<p class="hint">No posts yet for @${esc(c.username)}.</p>`;
       $(".plist").querySelectorAll(".pnow").forEach((b) => (b.onclick = async () => { try { await api("POST", `/api/posts/${b.dataset.id}/now`); list(); } catch (e) { alert(e.message); } }));
       $(".plist").querySelectorAll(".pdel").forEach((b) => (b.onclick = async () => { if (!confirm("Sure?")) return; try { await api("DELETE", `/api/posts/${b.dataset.id}`); list(); } catch (e) { alert(e.message); } }));
+      api("GET", `/api/status?${profiles.q()}`).then((s) => { $(".quota").textContent = s.publishingLimit ? `Posts used in the last 24 h on @${c.username}: ${s.publishingLimit.quota_usage}/${s.publishingLimit.config?.quota_total ?? "?"}` : ""; }).catch(() => {});
     } catch (e) { $(".plist").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
   }
-  $(".refresh").onclick = () => { status(); list(); };
-  return { show: () => { if (cfg().url) { status(); list(); } else root.querySelector(".settings").open = true; } };
+  $(".refresh").onclick = list;
+  window.addEventListener("profilechange", () => { if (root.classList.contains("active")) list(); });
+  return { show: async () => { await profiles.load().catch(() => {}); list(); } };
 }
 
 // ---------------------------------------------------------------- Comments tab
-export function setupComments(root) {
-  root.innerHTML = `
-  <div class="row" style="justify-content:space-between"><b>Your recent posts</b><button class="btn small refresh">Refresh</button></div>
+export function setupComments(root, menu) {
+  root.innerHTML = `<div class="who-slot"></div>
+  <div class="cbody"><div class="row" style="justify-content:space-between"><b>Recent posts</b><button class="btn small refresh">Refresh</button></div>
   <div class="feed"></div>
   <div class="cview" hidden>
     <button class="btn small back">← All posts</button>
     <div class="row"><label class="hint"><input type="checkbox" class="unanswered" checked> Only comments I haven't replied to</label></div>
     <div class="clist"></div>
-  </div>`;
+  </div></div>`;
   const $ = (s) => root.querySelector(s);
-  let me = null, current = null;
+  let current = null;
 
   async function feed() {
+    const c = profiles.current();
+    $(".who-slot").replaceChildren(whoLine(menu));
+    $(".cbody").style.display = c ? "" : "none";
+    if (!c) return;
     $(".cview").hidden = true; $(".feed").hidden = false;
     $(".feed").innerHTML = `<p class="hint">Loading...</p>`;
     try {
-      me = me || (await api("GET", "/api/status")).username;
-      const f = await api("GET", "/api/feed");
+      const f = await api("GET", `/api/feed?${profiles.q()}`);
       $(".feed").innerHTML = (f.data || []).map((m) => `<div class="card post" data-id="${m.id}" style="display:flex;gap:10px;cursor:pointer">
           <img class="thumb" src="${esc(m.thumbnail_url || m.media_url || "")}" alt="" onerror="this.style.visibility='hidden'">
           <div style="flex:1;min-width:0"><div class="hint">${new Date(m.timestamp).toLocaleDateString()} - ${m.like_count ?? 0} likes</div>
-          <div>${esc((m.caption || "").slice(0, 80))}</div><b>${m.comments_count ?? 0} comments</b></div></div>`).join("") || `<p class="hint">No posts found.</p>`;
+          <div>${esc((m.caption || "").slice(0, 80))}</div><b>${m.comments_count ?? 0} comments</b></div></div>`).join("") || `<p class="hint">No posts found on @${esc(c.username)}.</p>`;
       $(".feed").querySelectorAll(".post").forEach((d) => (d.onclick = () => open(d.dataset.id)));
     } catch (e) { $(".feed").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
   }
@@ -208,8 +317,9 @@ export function setupComments(root) {
   async function open(id) {
     current = id; $(".feed").hidden = true; $(".cview").hidden = false;
     $(".clist").innerHTML = `<p class="hint">Loading comments...</p>`;
+    const me = profiles.current().username;
     try {
-      const all = (await api("GET", `/api/comments?media=${id}`)).data || [];
+      const all = (await api("GET", `/api/comments?media=${id}&${profiles.q()}`)).data || [];
       const show = $(".unanswered").checked ? all.filter((c) => c.username !== me && !(c.replies?.data || []).some((r) => r.username === me)) : all;
       $(".clist").innerHTML = show.length ? show.map((c) => {
         const s = suggest(c), tag = { spam: ["Looks like spam", "var(--bad)"], careful: ["Negative - answer yourself", "var(--warn)"], question: ["Question", "var(--accent)"] }[s.kind];
@@ -226,15 +336,16 @@ export function setupComments(root) {
         card.querySelectorAll(".sug").forEach((b) => (b.onclick = () => { box.value = b.textContent; box.focus(); }));
         card.querySelector(".send").onclick = async () => {
           const msg = box.value.trim(); if (!msg) return box.focus();
-          try { await api("POST", `/api/comments/${cid}/reply`, { message: msg }); remember(msg); card.style.opacity = 0.5; card.querySelector(".send").textContent = "Replied ✓"; } catch (e) { alert(e.message); }
+          try { await api("POST", `/api/comments/${cid}/reply?${profiles.q()}`, { message: msg }); remember(msg); card.style.opacity = 0.5; card.querySelector(".send").textContent = "Replied ✓"; } catch (e) { alert(e.message); }
         };
-        card.querySelector(".hide").onclick = async () => { try { await api("POST", `/api/comments/${cid}/hide`, { hide: !c.hidden }); open(current); } catch (e) { alert(e.message); } };
-        card.querySelector(".del").onclick = async () => { if (!confirm("Delete this comment from your post? This can't be undone.")) return; try { await api("DELETE", `/api/comments/${cid}`); card.remove(); } catch (e) { alert(e.message); } };
+        card.querySelector(".hide").onclick = async () => { try { await api("POST", `/api/comments/${cid}/hide?${profiles.q()}`, { hide: !c.hidden }); open(current); } catch (e) { alert(e.message); } };
+        card.querySelector(".del").onclick = async () => { if (!confirm("Delete this comment from your post? This can't be undone.")) return; try { await api("DELETE", `/api/comments/${cid}?${profiles.q()}`); card.remove(); } catch (e) { alert(e.message); } };
       });
     } catch (e) { $(".clist").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
   }
   $(".unanswered").onchange = () => current && open(current);
   $(".back").onclick = feed;
   $(".refresh").onclick = feed;
-  return { show: () => { if (cfg().url) feed(); else $(".feed").innerHTML = `<p class="hint">Connect the helper first in the Schedule tab's Settings.</p>`; } };
+  window.addEventListener("profilechange", () => { if (root.classList.contains("active")) feed(); });
+  return { show: async () => { await profiles.load().catch(() => {}); feed(); } };
 }

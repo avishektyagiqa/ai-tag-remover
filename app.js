@@ -3,7 +3,7 @@ import * as M from "./meta.js";
 import * as L from "./logo.js";
 import { analyzeVideo, cleanVideo, videoMetadata } from "./video.js";
 import { loadBrand, drawTag } from "./tag.js";
-import { setupSchedule, setupComments } from "./insta.js";
+import { setupSchedule, setupComments, setupProfileMenu } from "./insta.js";
 
 const cleaned = [];          // cleaned files from this session -> "From cleaned results" in the Schedule tab
 const tabHooks = {};
@@ -236,7 +236,8 @@ function setupPage(kind) {
 if (!native() && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 ready().then(() => {
   setupPage("images"); setupPage("videos");
-  const sch = setupSchedule(document.getElementById("page-schedule"), () => cleaned.slice());
-  const com = setupComments(document.getElementById("page-comments"));
+  const menu = setupProfileMenu(document.getElementById("profileBtn"));
+  const sch = setupSchedule(document.getElementById("page-schedule"), () => cleaned.slice(), menu);
+  const com = setupComments(document.getElementById("page-comments"), menu);
   tabHooks.schedule = sch.show; tabHooks.comments = com.show;
 }).catch((e) => { document.getElementById("loading").textContent = "Failed to load: " + e.message; });
