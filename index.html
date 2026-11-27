@@ -19,7 +19,7 @@
   header { position:sticky; top:0; z-index:5; background:var(--panel); border-bottom:1px solid var(--line); padding:calc(env(safe-area-inset-top) + 12px) 14px 0; }
   header h1 { font-size:17px; margin:0 0 10px; }
   .tabs { display:flex; gap:6px; }
-  .tabs button { flex:1; background:none; border:0; border-bottom:3px solid transparent; color:var(--muted); padding:10px; font-size:15px; }
+  .tabs button { flex:1; padding-left:2px !important; padding-right:2px !important; background:none; border:0; border-bottom:3px solid transparent; color:var(--muted); padding:10px; font-size:15px; }
   .tabs button.active { color:var(--text); border-color:var(--accent); }
   main { padding:14px; }
   .page { display:none; } .page.active { display:block; }
@@ -51,6 +51,15 @@
   .result { display:flex; gap:10px; align-items:flex-start; }
   .result .thumb { width:96px; border-radius:8px; background:#000; flex-shrink:0; }
   .result .body { flex:1; min-width:0; font-size:13px; }
+  .inp { width:100%; background:#222736; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px; font-size:15px; margin:6px 0; font-family:inherit; }
+  textarea.inp { resize:vertical; }
+  .settings summary { cursor:pointer; padding:2px 0; }
+  .picked { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+  .pk { position:relative; width:96px; }
+  .pk img, .pk video { width:96px; height:96px; object-fit:cover; border-radius:8px; background:#000; display:block; }
+  .pk .x { position:absolute; top:2px; right:2px; background:rgba(0,0,0,.7); color:#fff; border:0; border-radius:50%; width:24px; height:24px; }
+  .sug { text-align:left; }
+  a.btn { text-decoration:none; display:inline-block; }
   #loading { position:fixed; inset:0; background:var(--bg); display:flex; align-items:center; justify-content:center; flex-direction:column; gap:10px; z-index:10; color:var(--muted); }
 </style>
 </head>
@@ -58,11 +67,13 @@
 <div id="loading">Loading tools...</div>
 <header>
   <h1>AI Tag Remover</h1>
-  <div class="tabs"><button data-page="images" class="active">Photos</button><button data-page="videos">Videos</button></div>
+  <div class="tabs"><button data-page="images" class="active">Photos</button><button data-page="videos">Videos</button><button data-page="schedule">Schedule</button><button data-page="comments">Comments</button></div>
 </header>
 <main>
   <section class="page active" id="page-images"></section>
   <section class="page" id="page-videos"></section>
+  <section class="page" id="page-schedule"></section>
+  <section class="page" id="page-comments"></section>
 </main>
 
 <template id="tpl">

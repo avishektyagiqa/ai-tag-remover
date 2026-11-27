@@ -3,6 +3,10 @@ import * as M from "./meta.js";
 import * as L from "./logo.js";
 import { analyzeVideo, cleanVideo, videoMetadata } from "./video.js";
 import { loadBrand, drawTag } from "./tag.js";
+import { setupSchedule, setupComments } from "./insta.js";
+
+const cleaned = [];          // cleaned files from this session -> "From cleaned results" in the Schedule tab
+const tabHooks = {};
 
 const LIMIT = { images: 20, videos: 5 };
 let templates = [];
@@ -39,7 +43,7 @@ async function saveFile(blob, name) {
   await Filesystem.writeFile({ path, data: toB64(u8.subarray(0, CH)), directory: "DOCUMENTS", recursive: true });
   for (let i = CH; i < u8.length; i += CH) await Filesystem.appendFile({ path, data: toB64(u8.subarray(i, i + CH)), directory: "DOCUMENTS" });
   const { uri } = await Filesystem.getUri({ path, directory: "DOCUMENTS" });
-  return { where: "Documents/AI-Tag-Remover", uri };
+  return { where: "Documents/AI-Tag-Remover", uri, file: new File([blob], name, { type: mimeOf(name) }) };
 }
 async function shareFile(saved) {
   if (saved.uri && native()) return window.Capacitor.Plugins.Share.share({ files: [saved.uri], dialogTitle: "Share or save" });
@@ -57,6 +61,7 @@ async function shareFiles(files) {
 document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + b.dataset.page));
+  if (tabHooks[b.dataset.page]) tabHooks[b.dataset.page]();
 }));
 
 function setupPage(kind) {
@@ -209,7 +214,7 @@ function setupPage(kind) {
           ${leftMeta.length ? `<div class="hint">Remaining: ${esc(leftMeta.join("; "))}</div>` : `<div class="hint">No metadata left.</div>`}
           <div class="row"><button class="btn small share">${saved.where ? "Share / Save to gallery" : "Save to Photos / Share"}</button></div></div>`;
         div.querySelector(".share").onclick = () => shareFile(saved).catch((e) => alert(e.message));
-        savedAll.push(saved);
+        savedAll.push(saved); if (saved.file) cleaned.push(saved.file);
         $(".results").appendChild(div);
       } catch (e) {
         const div = document.createElement("div"); div.className = "card"; div.style.color = "var(--bad)";
@@ -229,4 +234,9 @@ function setupPage(kind) {
 }
 
 if (!native() && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-ready().then(() => { setupPage("images"); setupPage("videos"); }).catch((e) => { document.getElementById("loading").textContent = "Failed to load: " + e.message; });
+ready().then(() => {
+  setupPage("images"); setupPage("videos");
+  const sch = setupSchedule(document.getElementById("page-schedule"), () => cleaned.slice());
+  const com = setupComments(document.getElementById("page-comments"));
+  tabHooks.schedule = sch.show; tabHooks.comments = com.show;
+}).catch((e) => { document.getElementById("loading").textContent = "Failed to load: " + e.message; });
