@@ -174,50 +174,45 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     <div class="calgrid"></div>
     <div class="calday"></div>
   </div>
-  <div class="card aplan">
-    <b>⚡ Auto-plan</b>
-    <div class="hint" style="margin:4px 0 8px">Pick photos/videos once. Hidden tags & logos are removed automatically. You choose the filter, write the captions and alt text, and pick the times.</div>
-    <div class="row"><button class="btn small ap-pick">+ Choose photos / videos</button><span class="hint ap-count"></span><input type="file" class="ap-file" multiple accept="image/*,video/*" hidden></div>
-    <div class="opts" style="margin-top:6px">
-      <label>Post as <select class="ap-mode"><option value="separate">Separate posts</option><option value="carousel">One carousel (1st = cover)</option></select></label>
-      <label class="ap-perrow">Posts per day <select class="ap-per"><option value="1">1</option><option value="2">2</option></select></label>
-      <label>Start <input type="date" class="inp ap-start" style="width:auto;margin:0"></label>
-      <label>Time <input type="time" class="inp ap-t1" style="width:auto;margin:0" value="07:30"></label>
-      <label class="ap-t2row" hidden>2nd time <input type="time" class="inp ap-t2" style="width:auto;margin:0" value="19:30"></label>
-      <label>Filter <button type="button" class="btn small ap-fbtn">Original</button></label>
-      <label>Also share as a Story <input type="checkbox" class="ap-story"></label>
-    </div>
-    <button class="btn primary ap-make" style="width:100%;margin-top:6px" disabled>Make my plan</button>
-    <div class="status ap-status"></div>
-    <div class="ap-list"></div>
-    <button class="btn primary ap-go" style="width:100%;margin-top:6px" hidden>Schedule all</button>
-  </div>
-  <div class="card">
+  <div class="card npost">
     <b>New post</b>
-    <div class="opts" style="margin-top:8px">
-      <label>Type <select class="ptype"><option value="image">Photo post</option><option value="carousel">Carousel (2-10)</option><option value="reel">Reel</option><option value="story">Story</option></select></label>
+    <div class="hint" style="margin:4px 0 8px">You add everything yourself. Hidden tags & logos are removed automatically from the photos/videos you add.</div>
+    <div class="opts">
+      <label>Post type <select class="ptype"><option value="image">Photo post</option><option value="carousel">Carousel (2-10, 1st = cover)</option><option value="reel">Reel</option><option value="story">Story</option></select></label>
+      <label style="flex-wrap:wrap">Schedule time <input class="inp when" type="datetime-local" style="width:100%;margin:6px 0 0"></label>
+      <label>Filter <button type="button" class="btn small fbtn">Original</button></label>
+      <label class="storyrow">Also share as a Story <input type="checkbox" class="alsostory" checked></label>
     </div>
-    <div class="row"><button class="btn small from-clean">+ From cleaned results</button><button class="btn small from-phone">+ From phone</button><input type="file" class="pick" multiple accept="image/*,video/*" hidden></div>
-    <div class="picked"></div>
-    <div class="pkalts"></div>
-    <textarea class="inp caption" rows="5" placeholder="Caption... #hashtags"></textarea>
-    <div class="hint ccount"></div>
-    <div class="row"><select class="inp saved"><option value="">Saved captions & hashtag sets...</option></select><button class="btn small save-cap">Save this caption</button></div>
-    <div class="altbox"><textarea class="inp alttext" rows="2" placeholder="Alt text (required) - describe the photo for people who can't see it"></textarea><div class="hint acount"></div></div>
-    <textarea class="inp fcomment" rows="2" placeholder="First comment (optional) - e.g. your hashtags, posted right after"></textarea><div class="hint fccount"></div>
-    <div class="row"><button class="btn small mvtags">Move #hashtags to first comment</button><label class="hint" style="display:flex;align-items:center;gap:8px">Also share as a Story <input type="checkbox" class="alsostory"></label></div>
-    <label class="hint">When</label><input class="inp when" type="datetime-local">
-    <div class="verr"></div>
-    <div class="row"><button class="btn primary sched" style="flex:1">Schedule</button><button class="btn now">Post now</button></div>
-    <div class="status s-status"></div><div class="hint quota"></div>
+    <div class="row"><button class="btn small primary from-phone">+ Add photos / videos</button><button class="btn small from-clean">+ From cleaned results</button><input type="file" class="pick" multiple accept="image/*,video/*" hidden></div>
+    <div class="status s-status"></div>
+    <div class="np-rest" hidden>
+      <div class="hint np-items-hint"></div>
+      <div class="np-items"></div>
+      <div class="capbox">
+        <textarea class="inp caption" rows="5" placeholder="Caption... #hashtags"></textarea>
+        <div class="hint ccount"></div>
+        <div class="row"><select class="inp saved"><option value="">Saved captions & hashtag sets...</option></select><button class="btn small save-cap">Save this caption</button></div>
+        <textarea class="inp fcomment" rows="2" placeholder="First comment (optional) - e.g. your hashtags, posted right after"></textarea><div class="hint fccount"></div>
+        <div class="row"><button class="btn small mvtags">Move #hashtags to first comment</button></div>
+      </div>
+      <div class="verr"></div>
+      <div class="row"><button class="btn primary sched" style="flex:1">Schedule</button><button class="btn now">Post now</button></div>
+    </div>
+    <div class="hint quota"></div>
   </div>
   <div class="row" style="justify-content:space-between"><b class="ptitle">Posts</b><button class="btn small refresh">Refresh</button></div>
   <div class="plist"></div></div>`;
   const $ = (s) => root.querySelector(s);
-  let picked = [];
+  // ---------------------------------------------------------------- New post (one form, everything added by hand)
+  // 1. type, time (default 7:30 AM), filter (default Original), also-Story (default ON)
+  // 2. add photos/videos -> tags & logos removed automatically, your filter applied
+  // 3. then: order (carousel: 1st = cover), alt text per photo, caption, first comment -> Schedule
+  let items = [], busy = false;                       // items: { src, fromClean, prep, url, alt }
   const st = (t) => ($(".s-status").textContent = t || "");
-  const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0);
-  $(".when").value = new Date(d - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
+  const local = (d) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  const defaultWhen = () => { const d = new Date(); d.setHours(7, 30, 0, 0); if (d < Date.now() + 10 * 6e4) d.setDate(d.getDate() + 1); return d; };   // next 7:30 AM
+  $(".when").value = local(defaultWhen());
+  const type = () => $(".ptype").value;
 
   // captions
   const caps = () => JSON.parse(localStorage.getItem(LS.captions) || "[]");
@@ -225,237 +220,133 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
   fillCaps();
   $(".saved").onchange = () => { const c = caps()[$(".saved").value]; if (c) { const t = $(".caption"); t.value = t.value ? t.value + "\n" + c : c; count(); } $(".saved").value = ""; };
   $(".save-cap").onclick = () => { const v = $(".caption").value.trim(); if (!v) return; localStorage.setItem(LS.captions, JSON.stringify([...caps(), v])); fillCaps(); };
-  // Instagram's limits, checked live (rules.js - the helper checks the same again)
-  const over = (n, max) => (n > max ? ` class="over"` : "");
-  const count = () => {
-    const type = $(".ptype").value, car = type === "carousel";
-    const r = checkPost({ type, caption: $(".caption").value, firstComment: $(".fcomment").value, altText: $(".alttext").value, hasPhoto: !picked.length || picked.some((p) => p.kind === "image"),
-      kinds: car && picked.length ? picked.map((p) => p.kind) : null, altTexts: car ? picked.map((p) => p.alt || "") : null }), c = r.counts;
-    $(".pkalts").querySelectorAll(".pkc").forEach((el) => { const n = [...String(picked[+el.dataset.i].alt || "").trim()].length; el.innerHTML = `<span${over(n, LIMITS.alt)}>${n}/${LIMITS.alt} characters</span>`; });
-    $(".ccount").innerHTML = type === "story" ? "Stories have no caption." : `<span${over(c.caption, LIMITS.caption)}>${c.caption}/${LIMITS.caption} characters</span> · <span${over(c.hashtags, LIMITS.hashtags)}>${c.hashtags}/${LIMITS.hashtags} hashtags</span> (caption + first comment) · <span${over(c.mentions, LIMITS.mentions)}>${c.mentions}/${LIMITS.mentions} @mentions</span>`;
-    $(".acount").innerHTML = `<span${over(c.alt, LIMITS.alt)}>${c.alt}/${LIMITS.alt} characters</span> · required for photos · short and clear works best`;
-    $(".fccount").innerHTML = c.comment ? `<span${over(c.comment, LIMITS.comment)}>${c.comment}/${LIMITS.comment} characters</span>` : "";
-    $(".verr").innerHTML = r.errors.length ? `<ul>${r.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : "";
-    $(".sched").disabled = $(".now").disabled = r.errors.length > 0;
-    return r;
-  };
-  for (const k of [".caption", ".alttext", ".fcomment"]) $(k).addEventListener("input", count);
-  count();
 
-  // picking media
-  const drawPicked = () => {
-    $(".picked").innerHTML = picked.map((p, i) => `<div class="pk">${p.kind === "video" ? `<video src="${p.url}#t=0.5" muted playsinline></video>` : `<img src="${p.url}">`}<button class="x" data-i="${i}">×</button>${p.warn ? `<div class="hint" style="color:var(--warn)">${esc(p.warn)}</div>` : ""}</div>`).join("");
-    $(".picked").querySelectorAll(".x").forEach((b) => (b.onclick = () => { picked.splice(+b.dataset.i, 1); drawPicked(); }));
-    drawAlts(); count();
+  // Instagram's limits + what each type needs, checked live (rules.js - the helper checks the same again)
+  const over = (n, max) => (n > max ? ` class="over"` : "");
+  const shapeErrors = () => {
+    const t = type(), n = items.length, kinds = items.map((it) => it.prep.kind), e = [];
+    if (!n) return e;
+    if (t === "image") { if (n > 1) e.push("A photo post has 1 photo - choose Carousel for more."); if (kinds.includes("video")) e.push("That's a video - choose Reel (or Carousel / Story)."); }
+    if (t === "carousel" && (n < 2 || n > 10)) e.push(`A carousel needs 2 to 10 photos/videos (you have ${n}).`);
+    if (t === "reel") { if (n > 1) e.push("A reel has 1 video."); if (kinds.includes("image")) e.push("A reel needs a video, not a photo."); }
+    if (t === "story" && n > 1) e.push("A story has 1 photo or video.");
+    return e;
   };
-  // carousel: every photo gets its own alt text (Instagram supports one per photo; captions stay one per post)
-  const drawAlts = () => {
-    const car = $(".ptype").value === "carousel";
-    $(".pkalts").innerHTML = car && picked.length ? `<div class="hint" style="margin:6px 2px">Alt text for each photo (required):</div>` + picked.map((p, i) => `<div class="pkalt">
-        ${p.kind === "video" ? `<video src="${p.url}#t=0.5" muted playsinline></video>` : `<img src="${p.url}" alt="">`}
-        ${p.kind === "video" ? `<div class="hint" style="flex:1">${i + 1}. Video - no alt text needed</div>` : `<div style="flex:1;min-width:0"><textarea class="inp pka" data-i="${i}" rows="2" placeholder="${i + 1}. Describe this photo">${esc(p.alt || "")}</textarea><div class="hint pkc" data-i="${i}"></div></div>`}
-      </div>`).join("") : "";
-    $(".pkalts").querySelectorAll(".pka").forEach((t) => t.addEventListener("input", () => { picked[+t.dataset.i].alt = t.value; count(); }));
+  const count = () => {
+    const t = type(), car = t === "carousel";
+    const r = checkPost({ type: t, caption: $(".caption").value, firstComment: $(".fcomment").value, altText: items[0] ? items[0].alt : "",
+      hasPhoto: items.some((it) => it.prep.kind === "image"), kinds: car ? items.map((it) => it.prep.kind) : null, altTexts: car ? items.map((it) => it.alt || "") : null });
+    const c = r.counts, errors = [...shapeErrors(), ...r.errors];
+    $(".np-items").querySelectorAll(".pkc").forEach((el) => { const n = [...String(items[+el.dataset.i].alt || "").trim()].length; el.innerHTML = `<span${over(n, LIMITS.alt)}>${n}/${LIMITS.alt} characters</span>`; });
+    $(".ccount").innerHTML = `<span${over(c.caption, LIMITS.caption)}>${c.caption}/${LIMITS.caption} characters</span> · <span${over(c.hashtags, LIMITS.hashtags)}>${c.hashtags}/${LIMITS.hashtags} hashtags</span> (caption + first comment) · <span${over(c.mentions, LIMITS.mentions)}>${c.mentions}/${LIMITS.mentions} @mentions</span>`;
+    $(".fccount").innerHTML = c.comment ? `<span${over(c.comment, LIMITS.comment)}>${c.comment}/${LIMITS.comment} characters</span>` : "";
+    $(".verr").innerHTML = errors.length ? `<ul>${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : "";
+    $(".sched").disabled = $(".now").disabled = busy || !items.length || errors.length > 0;
+    return { ...r, errors };
   };
-  async function addFiles(files) {
-    for (const f of files) { try { const p = await prepare(f); picked.push({ ...p, name: f.name, url: URL.createObjectURL(f) }); } catch (e) { alert(`${f.name}: ${e.message}`); } }
-    drawPicked();
+  for (const k of [".caption", ".fcomment"]) $(k).addEventListener("input", count);
+
+  // the photos/videos: order (carousel cover first), alt text per photo
+  const needAlt = (it) => it.prep.kind === "image" && (type() === "image" || type() === "carousel");
+  const thumb = (it) => (it.prep.kind === "video" ? `<video src="${it.url}#t=0.5" muted playsinline></video>` : `<img src="${it.url}" alt="">`);
+  function drawItems() {
+    const t = type(), car = t === "carousel";
+    $(".np-rest").hidden = !items.length;
+    $(".capbox").hidden = t === "story";                 // stories have no caption
+    $(".storyrow").hidden = t === "story";
+    $(".np-items-hint").textContent = car && items.length ? "Use ↑ ↓ to change the order - the first one is the cover." : "";
+    $(".np-items").innerHTML = items.map((it, i) => `<div class="aprow" data-i="${i}">${thumb(it)}${car && i === 0 ? `<span class="cover">COVER</span>` : ""}
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;gap:6px;align-items:center"><b class="hint" style="flex:1">${i + 1}. ${it.prep.kind === "video" ? "Video" : "Photo"}</b>
+            ${car ? `<button class="btn small mvup"${i ? "" : " disabled"}>↑</button><button class="btn small mvdn"${i < items.length - 1 ? "" : " disabled"}>↓</button>` : ""}<button class="btn small apx">×</button></div>
+          ${needAlt(it) ? `<textarea class="inp apa" rows="2" placeholder="Alt text (required) - describe this photo">${esc(it.alt || "")}</textarea><div class="hint pkc" data-i="${i}"></div>` : `<div class="hint">${it.prep.kind === "video" ? "No alt text needed for videos." : "Stories have no alt text."}</div>`}
+          ${it.prep.warn && t !== "story" ? `<div class="hint" style="color:var(--warn)">${esc(it.prep.warn)}</div>` : ""}
+        </div></div>`).join("");
+    $(".np-items").querySelectorAll(".aprow").forEach((row) => {
+      const i = +row.dataset.i, it = items[i];
+      const a = row.querySelector(".apa"); if (a) a.addEventListener("input", () => { it.alt = a.value; count(); });
+      const up = row.querySelector(".mvup"), dn = row.querySelector(".mvdn");
+      if (up) up.onclick = () => { [items[i - 1], items[i]] = [items[i], items[i - 1]]; drawItems(); };
+      if (dn) dn.onclick = () => { [items[i + 1], items[i]] = [items[i], items[i + 1]]; drawItems(); };
+      row.querySelector(".apx").onclick = () => { URL.revokeObjectURL(it.url); items.splice(i, 1); drawItems(); };
+    });
+    count();
+  }
+  // clean (remove hidden tags + logos) and apply the chosen filter; already-cleaned files only get the filter
+  async function process(it, label) {
+    const filt = tools.planFilter ? tools.planFilter() : null;
+    const out = it.fromClean && !filt ? it.src : tools.autoClean ? await tools.autoClean(it.src, (w) => st(`${label}: ${w}`), filt) : it.src;
+    if (it.url) URL.revokeObjectURL(it.url);
+    it.prep = await prepare(out); it.url = URL.createObjectURL(out);
+  }
+  async function addFiles(files, fromClean) {
+    if (busy) return;
+    busy = true; count();
+    // Android only lets the app read picked files for a short time -> copy them right away
+    const copies = await Promise.all(files.slice(0, 10).map(async (f) => new File([await f.arrayBuffer()], f.name, { type: f.type })));
+    for (let i = 0; i < copies.length; i++) {
+      const it = { src: copies[i], fromClean, alt: "" };
+      try { await process(it, `Cleaning ${i + 1}/${copies.length}`); items.push(it); } catch (e) { alert(`${copies[i].name}: ${e.message}`); }
+    }
+    // pick the type that fits what was added (you can still change it)
+    if (type() === "image" && items.length > 1) $(".ptype").value = "carousel";
+    else if ((type() === "image" || type() === "carousel") && items.length === 1) $(".ptype").value = items[0].prep.kind === "video" ? "reel" : "image";
+    busy = false; st(items.length ? "Ready - fill in the details below, then tap Schedule." : ""); drawItems();
   }
   $(".from-phone").onclick = () => $(".pick").click();
-  $(".pick").onchange = () => { addFiles([...$(".pick").files]); $(".pick").value = ""; };
+  $(".pick").onchange = () => { const f = [...$(".pick").files]; $(".pick").value = ""; addFiles(f, false); };
   $(".from-clean").onclick = () => {
     const files = getCleaned();
-    if (!files.length) return alert("No cleaned files yet - clean photos/videos in the Photos or Videos tab first.");
-    addFiles(files);
+    if (!files.length) return alert("No cleaned files yet - clean photos/videos in the Tag Remover tab first.");
+    addFiles(files, true);
   };
+  // filter: Original by default; changing it re-applies it to what you already added
+  const fName = () => (tools.planFilterName ? tools.planFilterName() : "Original");
+  const showF = () => ($(".fbtn").textContent = fName());
+  showF();
+  $(".fbtn").onclick = () => {
+    if (!tools.pickPlanFilter) return;
+    const before = fName(), first = items.find((it) => it.prep.kind === "image");
+    tools.pickPlanFilter(first ? first.src : null, async () => {
+      showF();
+      if (fName() === before || !items.length || busy) return;
+      busy = true; count();
+      try { for (let i = 0; i < items.length; i++) await process(items[i], `Applying filter ${i + 1}/${items.length}`); st("Filter applied ✓"); } catch (e) { st("Error: " + e.message); }
+      busy = false; drawItems();
+    });
+  };
+  $(".ptype").addEventListener("change", drawItems);
+  drawItems();
 
   async function submit(now) {
-    const type = $(".ptype").value, caption = $(".caption").value;
+    const t = type(), caption = t === "story" ? "" : $(".caption").value, first = t === "story" ? "" : $(".fcomment").value;
     let pq; try { pq = profiles.q(); } catch (e) { return alert(e.message); }
-    if (!picked.length) return alert("Add a photo or video first.");
+    if (!items.length) return alert("Add a photo or video first.");
     const chk = count(); if (chk.errors.length) return alert(chk.errors.join("\n"));
     const when = now ? null : new Date($(".when").value);
-    if (!now && (isNaN(when) || when < Date.now() - 60e3)) return alert("Pick a time in the future (or use Post now).");
-    const who = profiles.current();
-    if (now && !confirm(`Post this now on @${who.username}?`)) return;
-    $(".sched").disabled = $(".now").disabled = true;
+    if (!now && (isNaN(when) || when < Date.now() - 60e3)) return alert("Pick a schedule time in the future (or use Post now).");
+    const who = profiles.current(), story = t !== "story" && $(".alsostory").checked;
+    const what = `${t === "image" ? "photo post" : t === "carousel" ? `${items.length}-item carousel` : t}${story ? " + Story" : ""}`;
+    if (!confirm(now ? `Post this ${what} now on @${who.username}?` : `Schedule this ${what} on @${who.username} for ${when.toLocaleString()}?`)) return;
+    busy = true; count();
     try {
       const media = [];
-      for (let i = 0; i < picked.length; i++) { st(`Uploading ${i + 1}/${picked.length}...`); media.push(await api("POST", "/api/media", undefined, { blob: picked[i].blob, type: picked[i].type })); }
+      for (let i = 0; i < items.length; i++) { st(`Uploading ${i + 1}/${items.length}...`); media.push(await api("POST", "/api/media", undefined, { blob: items[i].prep.blob, type: items[i].prep.type })); }
       st("Scheduling...");
-      await api("POST", "/api/posts", { profile: pq.split("=")[1], type, media, caption, publishAt: now ? undefined : when.toISOString(), firstComment: $(".fcomment").value, alsoStory: $(".alsostory").checked, altText: type === "image" ? $(".alttext").value : "", altTexts: type === "carousel" ? picked.map((p) => (p.kind === "image" ? p.alt || "" : "")) : undefined });
-      st(now ? `Sent - it will appear on @${who.username} within a few minutes.` : `Scheduled for ${when.toLocaleString()} on @${who.username}.`);
-      picked = []; drawPicked(); $(".caption").value = ""; $(".fcomment").value = ""; $(".alttext").value = ""; $(".alsostory").checked = false; count(); list();
+      await api("POST", "/api/posts", { profile: pq.split("=")[1], type: t, media, caption, publishAt: now ? undefined : when.toISOString(), firstComment: first, alsoStory: story,
+        altText: t === "image" ? items[0].alt || "" : "", altTexts: t === "carousel" ? items.map((it) => (it.prep.kind === "image" ? it.alt || "" : "")) : undefined });
+      st(now ? `Sent - it will appear on @${who.username} within a few minutes.` : `Scheduled for ${when.toLocaleString()} on @${who.username} ✓ - see the calendar above.`);
+      items.forEach((it) => URL.revokeObjectURL(it.url)); items = [];
+      $(".caption").value = ""; $(".fcomment").value = ""; $(".alsostory").checked = true; $(".when").value = local(defaultWhen());
+      $(".ptype").value = "image"; if (tools.resetPlanFilter) tools.resetPlanFilter(); showF();      // next post starts fresh: Photo post, Original
+      list();
     } catch (e) { st("Error: " + e.message); }
-    $(".sched").disabled = $(".now").disabled = false;
+    busy = false; drawItems();
   }
-  const altShow = () => { $(".altbox").hidden = $(".ptype").value !== "image"; drawAlts(); count(); };   // photo: one box; carousel: one per photo
-  $(".ptype").addEventListener("change", altShow); altShow();
   $(".sched").onclick = () => submit(false);
   $(".now").onclick = () => submit(true);
   const splitTags = (text) => { const tags = text.match(/#[^\s#]+/g) || []; return { text: text.replace(/(^|\s)#[^\s#]+/g, "").replace(/[ \t]+\n/g, "\n").trim(), tags: tags.join(" ") }; };
   $(".mvtags").onclick = () => { const s = splitTags($(".caption").value); if (!s.tags) return; $(".caption").value = s.text; $(".fcomment").value = [$(".fcomment").value, s.tags].filter(Boolean).join(" "); count(); };
-
-  // ---------------------------------------------------------------- Auto-plan (pick once, the app does the rest)
-  // Automatic: hidden tags + known logos removed. YOUR choice: filter (default Original), captions, alt text, times.
-  // Two ways: separate posts (one per photo/video, one per day at your time) or ONE carousel (first = cover).
-  let apFiles = [], plan = [], car = null;          // car = { items:[{prep,url,alt}], caption, first, when, story }
-  const T = JSON.parse(localStorage.getItem("aitr.apTimes") || '["07:30","19:30"]');
-  $(".ap-t1").value = T[0]; $(".ap-t2").value = T[1];
-  const tomorrow = new Date(Date.now() + 864e5); $(".ap-start").value = new Date(tomorrow - tomorrow.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-  const apMode = () => $(".ap-mode").value;
-  const apInfo = () => {
-    const carousel = apMode() === "carousel";
-    $(".ap-count").textContent = apFiles.length ? `${apFiles.length} chosen` : "";
-    $(".ap-make").disabled = !apFiles.length;
-    $(".ap-perrow").hidden = carousel; $(".ap-t2row").hidden = carousel || $(".ap-per").value !== "2";
-    $(".ap-fbtn").textContent = tools.planFilterName ? tools.planFilterName() : "Original";
-  };
-  for (const k of [".ap-mode", ".ap-per"]) $(k).onchange = apInfo;
-  for (const k of [".ap-t1", ".ap-t2"]) $(k).onchange = () => localStorage.setItem("aitr.apTimes", JSON.stringify([$(".ap-t1").value || "07:30", $(".ap-t2").value || "19:30"]));
-  apInfo();
-  $(".ap-fbtn").onclick = () => tools.pickPlanFilter && tools.pickPlanFilter(apFiles[0], apInfo);
-  $(".ap-pick").onclick = () => $(".ap-file").click();
-  $(".ap-file").onchange = async () => {
-    // Android only lets the app read picked files for a short time -> copy them right away
-    apFiles = await Promise.all([...$(".ap-file").files].slice(0, 20).map(async (f) => new File([await f.arrayBuffer()], f.name, { type: f.type })));
-    $(".ap-file").value = ""; apInfo();
-  };
-  const apSt = (t) => ($(".ap-status").textContent = t || "");
-  const local = (d) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
-  const at = (day, hhmm) => { const [h, m] = String(hhmm || "07:30").split(":").map(Number); return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h || 0, m || 0, 0, 0); };
-  $(".ap-make").onclick = async () => {
-    let pq; try { pq = profiles.q(); } catch (e) { return alert(e.message); }
-    if (!tools.autoClean) return alert("Update the app first.");
-    const carousel = apMode() === "carousel";
-    if (carousel && (apFiles.length < 2 || apFiles.length > 10)) return alert("A carousel needs 2 to 10 photos/videos.");
-    $(".ap-make").disabled = true; $(".ap-go").hidden = true; plan = []; car = null; $(".ap-list").innerHTML = "";
-    try {
-      const filt = tools.planFilter ? tools.planFilter() : null, cleaned = [];
-      for (let i = 0; i < apFiles.length; i++) {
-        apSt(`Cleaning ${i + 1}/${apFiles.length}...`);
-        const clean = await tools.autoClean(apFiles[i], (w) => apSt(`Cleaning ${i + 1}/${apFiles.length}: ${w}`), filt);
-        cleaned.push({ prep: await prepare(clean), url: URL.createObjectURL(clean), alt: "" });
-      }
-      const day0 = new Date($(".ap-start").value + "T00:00"), story = $(".ap-story").checked;
-      if (carousel) {
-        let when = at(day0, $(".ap-t1").value); if (when < Date.now() + 10 * 6e4) when = at(new Date(day0.getTime() + 864e5), $(".ap-t1").value);
-        car = { items: cleaned, caption: "", first: "", when, story };
-      } else {
-        // your times, from the start date: 1 or 2 posts a day, skipping times already taken
-        const taken = new Set((await api("GET", `/api/posts?${pq}`)).filter((p) => p.status === "scheduled").map((p) => Math.floor(p.publishAt / 6e4)));
-        const times = ($(".ap-per").value === "2" ? [$(".ap-t1").value, $(".ap-t2").value] : [$(".ap-t1").value]).sort();
-        const slots = [];
-        for (let d = 0; slots.length < cleaned.length && d < 120; d++) for (const hm of times) {
-          if (slots.length >= cleaned.length) break;
-          const t = at(new Date(day0.getTime() + d * 864e5), hm);
-          if (t > Date.now() + 10 * 6e4 && !taken.has(Math.floor(t / 6e4))) slots.push(t);
-        }
-        plan = cleaned.map((c, i) => ({ ...c, when: slots[i], caption: "", first: "", story, type: c.prep.kind === "video" ? "reel" : "image" }));
-      }
-      drawPlan(); apSt(carousel ? "Carousel ready. Write the caption and the alt text for each photo, then tap Schedule." : `Plan ready: ${plan.length} post${plan.length > 1 ? "s" : ""}. Write each caption and alt text, check the times, then tap Schedule all.`);
-      $(".ap-go").hidden = false;
-    } catch (e) { apSt("Error: " + e.message); }
-    $(".ap-make").disabled = false;
-  };
-  const thumb = (it) => (it.prep.kind === "video" ? `<video src="${it.url}#t=0.5" muted playsinline></video>` : `<img src="${it.url}" alt="">`);
-  function drawPlan() {
-    if (car) {
-      $(".ap-list").innerHTML = `<div class="apcar">
-        <div class="hint" style="margin:4px 2px">One carousel · ${car.items.length} items · use ↑ ↓ to change the order (the first one is the cover)</div>
-        ${car.items.map((it, i) => `<div class="aprow" data-i="${i}">${thumb(it)}${i === 0 ? `<span class="cover">COVER</span>` : ""}
-          <div style="flex:1;min-width:0">
-            <div style="display:flex;gap:6px;align-items:center"><b class="hint" style="flex:1">${i + 1}. ${it.prep.kind === "video" ? "Video" : "Photo"}</b>
-              <button class="btn small mvup"${i ? "" : " disabled"}>↑</button><button class="btn small mvdn"${i < car.items.length - 1 ? "" : " disabled"}>↓</button><button class="btn small apx">×</button></div>
-            ${it.prep.kind === "video" ? `<div class="hint">No alt text needed for videos.</div>` : `<textarea class="inp apa" rows="2" placeholder="Alt text for this photo (required)">${esc(it.alt)}</textarea>`}
-            ${it.prep.warn ? `<div class="hint" style="color:var(--warn)">${esc(it.prep.warn)}</div>` : ""}
-          </div></div>`).join("")}
-        <textarea class="inp apc" rows="3" placeholder="Caption for the carousel">${esc(car.caption)}</textarea>
-        <textarea class="inp apf" rows="1" placeholder="First comment (optional, e.g. hashtags)">${esc(car.first)}</textarea>
-        <label class="hint">When</label><input class="inp apw" type="datetime-local" value="${car.when ? local(car.when) : ""}">
-        <div class="hint apcount"></div><div class="verr aperr"></div></div>`;
-      const L = $(".ap-list");
-      L.querySelectorAll(".aprow").forEach((row) => {
-        const i = +row.dataset.i, it = car.items[i];
-        const a = row.querySelector(".apa"); if (a) a.oninput = () => { it.alt = a.value; checkPlan(); };
-        row.querySelector(".mvup").onclick = () => { [car.items[i - 1], car.items[i]] = [car.items[i], car.items[i - 1]]; drawPlan(); };
-        row.querySelector(".mvdn").onclick = () => { [car.items[i + 1], car.items[i]] = [car.items[i], car.items[i + 1]]; drawPlan(); };
-        row.querySelector(".apx").onclick = () => { car.items.splice(i, 1); if (car.items.length < 2) { car = null; $(".ap-go").hidden = true; apSt("A carousel needs at least 2 items - choose again."); } drawPlan(); };
-      });
-      L.querySelector(".apc").oninput = (e) => { car.caption = e.target.value; checkPlan(); };
-      L.querySelector(".apf").oninput = (e) => { car.first = e.target.value; checkPlan(); };
-      L.querySelector(".apw").onchange = (e) => { car.when = new Date(e.target.value); };
-      return checkPlan();
-    }
-    $(".ap-list").innerHTML = plan.map((p, i) => `<div class="aprow" data-i="${i}">
-        ${thumb(p)}
-        <div style="flex:1;min-width:0">
-          <div style="display:flex;gap:6px;align-items:center"><input class="inp apw" type="datetime-local" value="${p.when ? local(p.when) : ""}" style="margin:0"><button class="btn small apx">×</button></div>
-          <div class="hint">${p.type === "reel" ? "Reel" : "Photo post"}${p.story ? " + Story" : ""}${p.prep.warn ? ` · <span style="color:var(--warn)">${esc(p.prep.warn)}</span>` : ""}</div>
-          <textarea class="inp apc" rows="2" placeholder="Caption">${esc(p.caption)}</textarea>
-          ${p.type === "image" ? `<textarea class="inp apa" rows="2" placeholder="Alt text (required) - describe the photo">${esc(p.alt || "")}</textarea>` : ""}
-          <textarea class="inp apf" rows="1" placeholder="First comment (optional, e.g. hashtags)">${esc(p.first)}</textarea>
-          <div class="hint apcount"></div><div class="verr aperr"></div>
-        </div></div>`).join("");
-    $(".ap-list").querySelectorAll(".aprow").forEach((row) => {
-      const p = plan[+row.dataset.i];
-      row.querySelector(".apw").onchange = (e) => (p.when = new Date(e.target.value));
-      row.querySelector(".apc").oninput = (e) => { p.caption = e.target.value; checkPlan(); };
-      row.querySelector(".apf").oninput = (e) => { p.first = e.target.value; checkPlan(); };
-      if (row.querySelector(".apa")) row.querySelector(".apa").oninput = (e) => { p.alt = e.target.value; checkPlan(); };
-      row.querySelector(".apx").onclick = () => { plan.splice(+row.dataset.i, 1); drawPlan(); $(".ap-go").hidden = !plan.length; };
-    });
-    checkPlan();
-  }
-  const carCheck = () => checkPost({ type: "carousel", caption: car.caption, firstComment: car.first, kinds: car.items.map((it) => it.prep.kind), altTexts: car.items.map((it) => it.alt) });
-  function checkPlan() {
-    const line = (r, alt) => `${r.counts.caption}/${LIMITS.caption} characters · ${r.counts.hashtags}/${LIMITS.hashtags} hashtags · ${r.counts.mentions}/${LIMITS.mentions} @mentions${alt ? ` · alt ${r.counts.alt}/${LIMITS.alt}` : ""}`;
-    const errs = (r) => (r.errors.length ? `<ul>${r.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : "");
-    let bad = 0;
-    if (car) {
-      const r = carCheck(); $(".ap-list .apcount").innerHTML = line(r, true); $(".ap-list .aperr").innerHTML = errs(r); bad = r.errors.length ? 1 : 0;
-      $(".ap-go").disabled = !!bad; $(".ap-go").textContent = bad ? "Fix the carousel first" : "Schedule carousel";
-      return;
-    }
-    $(".ap-list").querySelectorAll(".aprow").forEach((row) => {
-      const p = plan[+row.dataset.i], r = checkPost({ type: p.type, caption: p.caption, firstComment: p.first, altText: p.alt });
-      row.querySelector(".apcount").innerHTML = line(r, p.type === "image"); row.querySelector(".aperr").innerHTML = errs(r);
-      if (r.errors.length) bad++;
-    });
-    $(".ap-go").disabled = bad > 0;
-    $(".ap-go").textContent = bad ? `Fix ${bad} post${bad > 1 ? "s" : ""} first` : `Schedule all ${plan.length}`;
-  }
-  $(".ap-go").onclick = async () => {
-    let pq; try { pq = profiles.q(); } catch (e) { return alert(e.message); }
-    const who = profiles.current().username, prof = pq.split("=")[1];
-    if (car) {
-      if (!car.when || isNaN(car.when) || car.when < Date.now()) return alert("Pick a time in the future.");
-      const r = carCheck(); if (r.errors.length) return alert(r.errors.join("\n"));
-      if (!confirm(`Schedule this ${car.items.length}-item carousel on @${who} for ${car.when.toLocaleString()}?`)) return;
-      $(".ap-go").disabled = true;
-      try {
-        const media = [];
-        for (let i = 0; i < car.items.length; i++) { apSt(`Uploading ${i + 1}/${car.items.length}...`); media.push(await api("POST", "/api/media", undefined, { blob: car.items[i].prep.blob, type: car.items[i].prep.type })); }
-        await api("POST", "/api/posts", { profile: prof, type: "carousel", media, caption: car.caption, firstComment: car.first, alsoStory: car.story, altTexts: car.items.map((it) => (it.prep.kind === "image" ? it.alt : "")), publishAt: car.when.toISOString() });
-        apSt(`Carousel scheduled for ${car.when.toLocaleString()} ✓`); car = null; apFiles = []; drawPlan(); apInfo(); $(".ap-go").hidden = true; list();
-      } catch (e) { apSt("Error: " + e.message); }
-      $(".ap-go").disabled = false; return;
-    }
-    if (plan.some((p) => !p.when || isNaN(p.when) || p.when < Date.now())) return alert("Every post needs a time in the future.");
-    const bad = plan.map((p, i) => [i + 1, checkPost({ type: p.type, caption: p.caption, firstComment: p.first, altText: p.alt }).errors]).filter((x) => x[1].length);
-    if (bad.length) return alert(bad.map(([i, e]) => `Post ${i}: ${e.join(" ")}`).join("\n"));
-    if (!confirm(`Schedule ${plan.length} post${plan.length > 1 ? "s" : ""} on @${who}?`)) return;
-    $(".ap-go").disabled = true;
-    try {
-      for (let i = 0; i < plan.length; i++) {
-        const p = plan[i]; apSt(`Uploading ${i + 1}/${plan.length}...`);
-        const m = await api("POST", "/api/media", undefined, { blob: p.prep.blob, type: p.prep.type });
-        await api("POST", "/api/posts", { profile: prof, type: p.type, media: [m], caption: p.caption, firstComment: p.first, alsoStory: p.story, altText: p.type === "image" ? p.alt || "" : "", publishAt: p.when.toISOString() });
-      }
-      apSt(`Scheduled ${plan.length} ✓ - see the calendar above.`); plan = []; apFiles = []; drawPlan(); apInfo(); $(".ap-go").hidden = true; list();
-    } catch (e) { apSt("Error: " + e.message + " (the ones before it are scheduled)"); list(); }
-    $(".ap-go").disabled = false;
-  };
 
   let schedPager = null, calPosts = [], calSel = null;
   // ---------------------------------------------------------------- post calendar
@@ -499,7 +390,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     $(".sched-body").style.display = c ? "" : "none";
     if (!c) return;
     $(".ptitle").textContent = `Posts on @${c.username}`;
-    apInfo();
+    showF();
     try {
       const posts = await api("GET", `/api/posts?${profiles.q()}`);
       calPosts = posts; drawCal();
@@ -865,7 +756,7 @@ async function pushOff() {
 }
 
 // ---------------------------------------------------------------- Auto-reply tab
-// The helper replies to comments by itself, hourly 9 AM - 9 PM (India time), only when switched ON here.
+// The helper replies to comments by itself, hourly 8 AM - 10 PM (India time), only when switched ON here.
 // Everything it plans or did is listed here: Planned / Needs your OK / Replied / Hidden / Skipped.
 export function setupAuto(root, menu) {
   root.innerHTML = `<div class="who-slot"></div>
@@ -903,7 +794,7 @@ export function setupAuto(root, menu) {
       $(".astatus").innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
           <div><b>Auto-reply is ${on ? (st.paused ? "paused today" : "ON") : "OFF"}</b>
-            <div class="hint">${on ? (st.paused ? "Back tomorrow at 9:00." : `Checks every hour, ${s.startHour}:00-${s.endHour}:00 (India time). Next check: ${st.nextCheck || "-"}`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
+            <div class="hint">${on ? (st.paused ? `Back tomorrow at ${s.startHour}:00.` : `Checks every hour, ${s.startHour}:00-${s.endHour}:00 (India time). Next check: ${st.nextCheck || "-"}`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
           <input type="checkbox" class="ena" ${on ? "checked" : ""}>
         </div>
         <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Pace: <select class="gap"><option value="1">1 reply / min</option><option value="2">1 reply / 2 min</option><option value="3">1 reply / 3 min</option><option value="5">1 reply / 5 min</option></select></span><span>Max ${s.perRun}/hour</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span></div>
