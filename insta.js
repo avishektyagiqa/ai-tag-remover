@@ -604,7 +604,7 @@ export function setupComments(root, menu) {
         }).join(""));
         $(".feed").querySelectorAll(".post:not([data-on])").forEach((d) => { d.dataset.on = 1; d.onclick = () => open(d.dataset.id); });
         return items.length;
-      }, { empty: `No posts found on @${c.username}.`, more: "Load more posts", auto: false });
+      }, { empty: `No posts found on @${c.username}.`, more: "Load more posts" });
   }
 
   function open(id) {
@@ -933,7 +933,7 @@ export function setupAuto(root, menu) {
           b(".rm-btn", async () => { await op("remove"); el.remove(); status(); });           // list only, the reply stays on Instagram
         });
         return items.length;
-      }, { empty: { review: "Nothing waiting for you 🎉", planned: "Nothing planned.", replied: "No replies yet.", hidden: "Nothing hidden.", skipped: "Nothing skipped." }[t], more: "Load more" });
+      }, { empty: { review: "Nothing waiting for you 🎉", planned: "Nothing planned.", replied: "No replies yet.", hidden: "Nothing hidden.", skipped: "Nothing skipped." }[t], more: "Load more", auto: false });
   }
   root.querySelectorAll(".segs button").forEach((b) => (b.onclick = () => {
     tab = b.dataset.tab; root.querySelectorAll(".segs button").forEach((x) => x.classList.toggle("on", x === b)); load();

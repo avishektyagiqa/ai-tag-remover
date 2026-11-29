@@ -165,7 +165,7 @@
   .aprow .inp { margin:4px 0 0; }
   .aprow .apw { flex:1; min-width:0; width:auto; }
   /* Comments tab = comments on top + auto-reply below */
-  #auto-part .who-slot { display:none; }                  /* one "Working on @..." line is enough */
+  #comments-part .who-slot { display:none; }              /* one "Working on @..." line is enough (in Auto-reply, at the top) */
   .auto-sub { margin:-2px 2px 10px; }
   #auto-reply { scroll-margin-top:84px; }
   .post-open .auto-sep, .post-open .auto-title, .post-open .auto-sub, .post-open #auto-part { display:none; }   /* reading one post: just its comments */
@@ -256,12 +256,12 @@
   </section>
   <section class="page" id="page-schedule"></section>
   <section class="page" id="page-comments">
-    <div class="block-title"><span class="bt-ic">💬</span> Comments</div>
-    <div id="comments-part"></div>
-    <div class="block-sep auto-sep"></div>
     <div class="block-title auto-title" id="auto-reply"><span class="bt-ic">🤖</span> Auto-reply</div>
     <div class="hint auto-sub">The bot replies to comments by itself, every hour 9 AM - 9 PM. Everything it planned or did is listed here.</div>
     <div id="auto-part"></div>
+    <div class="block-sep auto-sep"></div>
+    <div class="block-title"><span class="bt-ic">💬</span> Comments</div>
+    <div id="comments-part"></div>
   </section>
   <section class="page" id="page-messages"></section>
   <section class="page" id="page-dash"></section>
