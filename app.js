@@ -71,8 +71,8 @@ function setupPage(kind) {
   root.appendChild(document.getElementById("tpl").content.cloneNode(true));
   const $ = (s) => root.querySelector(s), max = LIMIT[kind];
   $(".sub").textContent = kind === "images"
-    ? "Removes hidden AI tags (C2PA, EXIF, XMP, IPTC, generator names) from JPG, PNG and WebP. Up to 20 photos."
-    : "Removes hidden AI tags and metadata from videos. Without a logo the video is copied with no quality loss. Up to 5 videos.";
+    ? "Removes hidden AI tags (C2PA, EXIF, XMP, IPTC, generator names). JPG, PNG, WebP - up to 20."
+    : "Removes hidden AI tags and metadata. Without a logo the video is copied with no quality loss. Up to 5.";
   $(".pick").textContent = kind === "images" ? "Choose photos" : "Choose videos";
   const input = $("input"); input.accept = kind === "images" ? "image/jpeg,image/png,image/webp" : "video/*";
   let items = [];
@@ -236,7 +236,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "8";
+export const APP_VERSION = "9";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 if (!native() && "serviceWorker" in navigator) {
