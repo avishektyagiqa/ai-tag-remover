@@ -1,4 +1,4 @@
-// Instagram features: profiles (up to 5, top-right menu), Schedule tab, Comments tab, Messages tab.
+// Instagram features: profiles (up to 5, top-right menu), Schedule tab, Comments tab, Messages tab, Auto-reply tab.
 // Talks only to your own helper (Cloudflare), which talks to Instagram. Passwords go only to
 // Instagram's own login page; the app never sees them, and never holds Instagram tokens.
 import { suggest, remember, learn, loadStyle, styleSummary, classify } from "./replies.js";
@@ -571,4 +571,123 @@ export function setupMessages(root, menu) {
   $(".refresh").onclick = list;
   window.addEventListener("profilechange", () => { if (root.classList.contains("active")) list(); });
   return { show: async () => { await profiles.load().catch(() => {}); if (!chatPager) list(); } };
+}
+
+// ---------------------------------------------------------------- Auto-reply tab
+// The helper replies to comments by itself, hourly 9 AM - 9 PM (India time), only when switched ON here.
+// Everything it plans or did is listed here: Planned / Needs your OK / Replied / Hidden / Skipped.
+export function setupAuto(root, menu) {
+  root.innerHTML = `<div class="who-slot"></div>
+  <div class="abody">
+    <div class="card astatus"><p class="hint">Loading...</p></div>
+    <div class="segs">
+      <button data-tab="review" class="on">Needs OK<span class="n"></span></button>
+      <button data-tab="planned">Planned<span class="n"></span></button>
+      <button data-tab="replied">Replied<span class="n"></span></button>
+      <button data-tab="hidden">Hidden<span class="n"></span></button>
+      <button data-tab="skipped">Skipped<span class="n"></span></button>
+    </div>
+    <div class="hint tabhelp"></div>
+    <div class="alist"></div>
+  </div>`;
+  const $ = (s) => root.querySelector(s);
+  let tab = "review", lp = null, st = null;
+  const HELP = {
+    review: "Comments the bot isn't sure about. Edit the reply if you like, then ✓ to approve or ✗ to skip. Nothing here is posted without your ✓.",
+    planned: "Replies the bot will post at the next hourly check (only while auto-reply is ON). ✗ cancels one; Post now sends it right away.",
+    replied: "What the bot replied. Undo deletes that reply from Instagram.",
+    hidden: "Comments hidden because they mention AI. Unhide shows them again.",
+    skipped: "Not replied: spam, rude, only tagging friends, or skipped by you. You can still reply to one with ✓.",
+  };
+  const when = (t) => (t ? new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+
+  async function status() {
+    const c = profiles.current();
+    $(".who-slot").replaceChildren(whoLine(menu));
+    $(".abody").style.display = c ? "" : "none";
+    if (!c) return;
+    try {
+      st = await api("GET", `/api/auto/status?${profiles.q()}`);
+      const s = st.settings, on = s.enabled;
+      $(".astatus").innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+          <div><b>Auto-reply is ${on ? (st.paused ? "paused today" : "ON") : "OFF"}</b>
+            <div class="hint">${on ? (st.paused ? "Back tomorrow at 9:00." : `Checks every hour, ${s.startHour}:00-${s.endHour}:00 (India time). Next check: ${st.nextCheck || "-"}`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
+          <input type="checkbox" class="ena" ${on ? "checked" : ""}>
+        </div>
+        <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Per hour: ${s.perRun}</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span></div>
+        <div class="hint">Style: learned from ${st.style.learnedFrom} of your replies${st.style.learnedAt ? ` (${when(st.style.learnedAt)})` : ""}, ${st.style.approvedRules} of your own answers. Re-learns every Monday 8:00.</div>
+        ${st.lastError ? `<div class="hint" style="color:var(--bad)">Last problem: ${esc(st.lastError.message)}</div>` : ""}
+        <div class="row"><button class="btn small check">Check now</button><button class="btn small train">Learn my style now</button>${on ? `<button class="btn small pause">${st.paused ? "Resume today" : "Pause today"}</button>` : ""}</div>
+        <div class="hint amsg"></div>`;
+      for (const [k, v] of Object.entries(st.counts)) { const b = root.querySelector(`.segs [data-tab="${k}"] .n`); if (b) b.textContent = v ? ` ${v}` : ""; }
+      $(".ena").onchange = async (e) => {
+        const want = e.target.checked;
+        if (want && !confirm(`Turn auto-reply ON?\n\nFrom ${s.startHour}:00 to ${s.endHour}:00 the app will reply to comments on your posts by itself (max ${s.perRun} per hour, ${s.perDay} per day), and hide comments that mention AI. Items in "Needs OK" still wait for you.`)) { e.target.checked = false; return; }
+        try { await api("POST", `/api/auto/settings?${profiles.q()}`, { enabled: want }); } catch (x) { alert(x.message); }
+        status();
+      };
+      $(".check").onclick = async () => {
+        const m = $(".amsg"); m.textContent = "Checking all posts... (nothing is posted)";
+        try { let r; do { r = await api("POST", `/api/auto/check?${profiles.q()}`, {}); } while (!r.done); m.textContent = "Done ✓"; status(); load(); }
+        catch (x) { m.textContent = x.message; }
+      };
+      $(".train").onclick = async () => {
+        const m = $(".amsg"); m.textContent = "Reading all your replies...";
+        try { let r; do { r = await api("POST", `/api/auto/train?${profiles.q()}`); } while (!r.done); m.textContent = `Learned from ${r.learnedFrom} of your replies ✓`; status(); }
+        catch (x) { m.textContent = x.message; }
+      };
+      if ($(".pause")) $(".pause").onclick = async () => { await api("POST", `/api/auto/settings?${profiles.q()}`, { paused: !st.paused }).catch((x) => alert(x.message)); status(); };
+    } catch (e) { $(".astatus").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
+  }
+
+  function card(i) {
+    const pic = i.thumb ? `<img class="athumb" src="${esc(i.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : "";
+    const head = `<div style="display:flex;gap:10px">${pic}<div style="flex:1;min-width:0">
+        <div style="display:flex;justify-content:space-between;gap:6px"><b>@${esc(i.user)}</b><span class="hint">${when(i.at)}</span></div>
+        <div class="selectable">${esc(i.text)}</div>
+        <div class="hint">${esc(i.reason || "")}${i.lang === "hinglish" ? " · Hinglish" : ""}${i.error ? ` · <span style="color:var(--bad)">${esc(i.error)}</span>` : ""}</div></div></div>`;
+    const open = i.permalink ? `<a class="btn small" href="${esc(i.permalink)}" target="_blank" rel="noopener">Post</a>` : "";
+    let body = "";
+    if (i.action === "review" || ((i.action === "skipped" || i.action === "rejected") && tab === "skipped")) {
+      body = `<textarea class="inp rtext" rows="2">${esc(i.reply || "")}</textarea>
+        <div class="row"><button class="btn small primary ok">✓ Approve</button>${i.action === "review" ? `<button class="btn small no">✗ Skip</button>` : ""}${open}</div>`;
+    } else if (i.action === "planned" || i.action === "hide-planned") {
+      body = i.action === "hide-planned" ? `<div class="reply-line">🙈 Will be hidden (mentions AI)</div>` : `<div class="reply-line">↳ ${esc(i.reply)}</div>`;
+      body += `<div class="row"><button class="btn small now">${i.action === "hide-planned" ? "Hide now" : "Post now"}</button><button class="btn small no">✗ Cancel</button>${open}</div>`;
+    } else if (i.action === "replied" || i.action === "undone") {
+      body = `<div class="reply-line">↳ ${esc(i.reply)} <span class="hint">${when(i.doneAt)}</span></div>
+        <div class="row">${i.action === "replied" ? `<button class="btn small undo">Undo (delete reply)</button>` : `<span class="hint">Undone ✓</span>`}${open}</div>`;
+    } else if (i.action === "hidden" || i.action === "unhidden") {
+      body = `<div class="row">${i.action === "hidden" ? `<button class="btn small unhide">Unhide</button>` : `<span class="hint">Unhidden ✓</span>`}${open}</div>`;
+    } else if (i.action === "failed") body = `<div class="row">${open}</div>`;
+    return `<div class="card aitem" data-id="${i.id}">${head}${body}</div>`;
+  }
+
+  function load() {
+    lp?.stop(); $(".alist").innerHTML = ""; $(".tabhelp").textContent = HELP[tab];
+    const q = profiles.q(), t = tab;
+    lp = pager($(".alist"),
+      async (after) => { const r = await api("GET", `/api/auto/items?tab=${t}&limit=10&${q}${after ? `&after=${after}` : ""}`); return { items: r.data || [], next: r.next }; },
+      (items) => {
+        $(".alist").insertAdjacentHTML("beforeend", items.map(card).join(""));
+        $(".alist").querySelectorAll(".aitem:not([data-on])").forEach((el) => {
+          el.dataset.on = 1;
+          const id = el.dataset.id, op = (name, body) => api("POST", `/api/auto/items/${id}/${name}?${profiles.q()}`, body);
+          const done = (msg) => { el.style.opacity = 0.45; el.querySelectorAll("button,textarea").forEach((b) => (b.disabled = true)); el.insertAdjacentHTML("beforeend", `<div class="hint">${msg}</div>`); status(); };
+          const b = (sel, fn) => { const x = el.querySelector(sel); if (x) x.onclick = async () => { try { await fn(); } catch (e) { alert(e.message); } }; };
+          b(".ok", async () => { await op("approve", { reply: el.querySelector(".rtext").value }); done("Approved ✓ - will be posted at the next hourly check"); });
+          b(".no", async () => { await op(el.querySelector(".now") ? "cancel" : "skip"); done("Skipped ✓"); });
+          b(".now", async () => { if (!confirm("Post this on Instagram now?")) return; await op("post-now"); done("Done ✓"); });
+          b(".undo", async () => { if (!confirm("Delete this reply from Instagram?")) return; await op("undo"); done("Reply deleted ✓"); });
+          b(".unhide", async () => { await op("unhide"); done("Unhidden ✓"); });
+        });
+        return items.length;
+      }, { empty: { review: "Nothing waiting for you 🎉", planned: "Nothing planned.", replied: "No replies yet.", hidden: "Nothing hidden.", skipped: "Nothing skipped." }[t], more: "Load more" });
+  }
+  root.querySelectorAll(".segs button").forEach((b) => (b.onclick = () => {
+    tab = b.dataset.tab; root.querySelectorAll(".segs button").forEach((x) => x.classList.toggle("on", x === b)); load();
+  }));
+  window.addEventListener("profilechange", () => { if (root.classList.contains("active")) { status(); load(); } });
+  return { show: async () => { await profiles.load().catch(() => {}); await status(); load(); } };
 }

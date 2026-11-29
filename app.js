@@ -3,7 +3,7 @@ import * as M from "./meta.js";
 import * as L from "./logo.js";
 import { analyzeVideo, cleanVideo, videoMetadata } from "./video.js";
 import { loadBrand, drawTag } from "./tag.js";
-import { setupSchedule, setupComments, setupMessages, setupProfileMenu } from "./insta.js";
+import { setupSchedule, setupComments, setupMessages, setupAuto, setupProfileMenu } from "./insta.js";
 
 const cleaned = [];          // cleaned files from this session -> "From cleaned results" in the Schedule tab
 const tabHooks = {};
@@ -236,7 +236,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "11";
+export const APP_VERSION = "12";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 if (!native() && "serviceWorker" in navigator) {
@@ -263,4 +263,6 @@ ready().then(() => {
   const com = setupComments(document.getElementById("page-comments"), menu);
   const msg = setupMessages(document.getElementById("page-messages"), menu);
   tabHooks.schedule = sch.show; tabHooks.comments = com.show; tabHooks.messages = msg.show;
+  const auto = setupAuto(document.getElementById("page-auto"), menu);
+  tabHooks.auto = auto.show;
 }).catch((e) => { document.getElementById("loading").textContent = "Failed to load: " + e.message; });
