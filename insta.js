@@ -196,6 +196,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
         <div class="row"><button class="btn small mvtags">Move #hashtags to first comment</button></div>
       </div>
       <div class="verr"></div>
+      <button class="btn pvbtn" style="width:100%;margin-bottom:6px">👁 Preview final post</button>
       <div class="row"><button class="btn primary sched" style="flex:1">Schedule</button><button class="btn now">Post now</button></div>
     </div>
     <div class="hint quota"></div>
@@ -230,6 +231,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     if (t === "carousel" && (n < 2 || n > 10)) e.push(`A carousel needs 2 to 10 photos/videos (you have ${n}).`);
     if (t === "reel") { if (n > 1) e.push("A reel has 1 video."); if (kinds.includes("image")) e.push("A reel needs a video, not a photo."); }
     if (t === "story" && n > 1) e.push("A story has 1 photo or video.");
+    items.forEach((it, i) => { if (it.report && it.report.left.length) e.push(`${i + 1}: AI tags still found (${it.report.left.join(", ")}) - remove it and add it again.`); });
     return e;
   };
   const count = () => {
@@ -260,24 +262,63 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
           <div style="display:flex;gap:6px;align-items:center"><b class="hint" style="flex:1">${i + 1}. ${it.prep.kind === "video" ? "Video" : "Photo"}</b>
             ${car ? `<button class="btn small mvup"${i ? "" : " disabled"}>↑</button><button class="btn small mvdn"${i < items.length - 1 ? "" : " disabled"}>↓</button>` : ""}<button class="btn small apx">×</button></div>
           ${needAlt(it) ? `<textarea class="inp apa" rows="2" placeholder="Alt text (required) - describe this photo">${esc(it.alt || "")}</textarea><div class="hint pkc" data-i="${i}"></div>` : `<div class="hint">${it.prep.kind === "video" ? "No alt text needed for videos." : "Stories have no alt text."}</div>`}
+          ${checkHtml(it)}
           ${it.prep.warn && t !== "story" ? `<div class="hint" style="color:var(--warn)">${esc(it.prep.warn)}</div>` : ""}
         </div></div>`).join("");
     $(".np-items").querySelectorAll(".aprow").forEach((row) => {
       const i = +row.dataset.i, it = items[i];
+      row.querySelector("img, video").onclick = () => preview(i);
       const a = row.querySelector(".apa"); if (a) a.addEventListener("input", () => { it.alt = a.value; count(); });
       const up = row.querySelector(".mvup"), dn = row.querySelector(".mvdn");
       if (up) up.onclick = () => { [items[i - 1], items[i]] = [items[i], items[i - 1]]; drawItems(); };
       if (dn) dn.onclick = () => { [items[i + 1], items[i]] = [items[i], items[i + 1]]; drawItems(); };
-      row.querySelector(".apx").onclick = () => { URL.revokeObjectURL(it.url); items.splice(i, 1); drawItems(); };
+      row.querySelector(".apx").onclick = () => { URL.revokeObjectURL(it.url); if (it.srcUrl) URL.revokeObjectURL(it.srcUrl); items.splice(i, 1); drawItems(); };
     });
     count();
   }
-  // clean (remove hidden tags + logos) and apply the chosen filter; already-cleaned files only get the filter
+  // the cleaning check shown under every photo/video: what was found, what was removed, what is left
+  function checkHtml(it) {
+    const r = it.report; if (!r) return "";
+    const ok = !r.left.length;
+    return `<div class="ncheck">
+      <span class="tag ${ok ? "ok" : "bad"}">${ok ? "✓ Clean - checked after cleaning" : "⚠ Still has: " + esc(r.left.join(", "))}</span>
+      <div class="hint">🏷 ${r.found.length ? `AI tags found: <b>${esc(r.found.join(", "))}</b> → removed` : "No AI tags were found"}${r.metaBefore ? ` · hidden info ${r.metaBefore} block${r.metaBefore > 1 ? "s" : ""} → ${r.metaLeft ? `${r.metaLeft} left` : "all removed (colour profile kept)"}` : ""}</div>
+      <div class="hint">🔍 ${r.logos ? `${r.logos} logo${r.logos > 1 ? "s" : ""} removed · <b>@avikaslife</b> tag added in its place` : "No known logo found - nothing added"}${r.note ? ` · ${esc(r.note)}` : ""}</div>
+      ${r.filter ? `<div class="hint">🎨 Filter: ${esc(r.filter)}</div>` : ""}</div>`;
+  }
+  // preview: the final post exactly as it will be uploaded (swipe for a carousel, hold to see the original)
+  function preview(start = 0) {
+    if (!items.length) return;
+    const t = type(), who = profiles.current(), when = new Date($(".when").value);
+    const sh = document.createElement("div"); sh.className = "sheet";
+    sh.innerHTML = `<div class="sheet-box">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b>Preview - final ${t === "image" ? "photo post" : t}</b><button class="btn small primary pvdone">Close</button></div>
+      <div class="hint" style="margin:4px 0">This is exactly what will be posted. ${items.length > 1 ? "Swipe to see each one. " : ""}Press and hold <b>Hold: original</b> to compare.</div>
+      <div class="pvwrap">${items.map((it, i) => `<div class="pvitem" data-i="${i}">${it.prep.kind === "video" ? `<video src="${it.url}" controls playsinline muted></video>` : `<img src="${it.url}" alt="">`}
+        ${t === "carousel" ? `<span class="pvn">${i + 1}/${items.length}${i === 0 ? " · COVER" : ""}</span>` : ""}</div>`).join("")}</div>
+      <div class="row"><button class="btn small pvorig">Hold: original</button></div>
+      <div class="pvcap">${who ? `<b>@${esc(who.username)}</b> ` : ""}${t === "story" ? `<span class="hint">Story - no caption</span>` : esc($(".caption").value) || `<span class="hint">(no caption)</span>`}</div>
+      ${t !== "story" && $(".fcomment").value.trim() ? `<div class="hint">First comment: ${esc($(".fcomment").value)}</div>` : ""}
+      <div class="hint" style="margin-top:6px">📅 ${isNaN(when) ? "No time set" : when.toLocaleString()}${t !== "story" && $(".alsostory").checked ? " · also shared as a Story" : ""}</div>
+      ${items.map((it, i) => it.report ? `<div class="hint">${items.length > 1 ? `${i + 1}: ` : ""}${it.report.left.length ? "⚠ still has AI tags" : "✓ no AI tags"} · ${it.report.logos ? "logo replaced by @avikaslife" : "no logo"}</div>` : "").join("")}
+    </div>`;
+    document.body.appendChild(sh);
+    const wrap = sh.querySelector(".pvwrap"), cur = () => Math.round(wrap.scrollLeft / Math.max(1, wrap.clientWidth));
+    requestAnimationFrame(() => (wrap.scrollLeft = start * wrap.clientWidth));
+    const close = () => { sh.querySelectorAll("video").forEach((v) => v.pause()); sh.remove(); };
+    sh.querySelector(".pvdone").onclick = close; sh.onclick = (e) => { if (e.target === sh) close(); };
+    const b = sh.querySelector(".pvorig");
+    const on = (e) => { e.preventDefault(); const i = cur(), m = sh.querySelectorAll(".pvitem")[i].querySelector("img, video"); m.dataset.final = m.src; m.src = items[i].srcUrl; b.textContent = "Original"; };
+    const off = () => { sh.querySelectorAll(".pvitem img, .pvitem video").forEach((m) => { if (m.dataset.final) { m.src = m.dataset.final; delete m.dataset.final; } }); b.textContent = "Hold: original"; };
+    b.onpointerdown = on; b.onpointerup = off; b.onpointerleave = off; b.oncontextmenu = (e) => e.preventDefault();
+  }
+  // clean (remove hidden tags + logos, add the @avikaslife tag where a logo was) and apply the chosen filter
   async function process(it, label) {
     const filt = tools.planFilter ? tools.planFilter() : null;
-    const out = it.fromClean && !filt ? it.src : tools.autoClean ? await tools.autoClean(it.src, (w) => st(`${label}: ${w}`), filt) : it.src;
+    const out = tools.autoClean ? await tools.autoClean(it.src, (w) => st(`${label}: ${w}`), filt) : it.src;
     if (it.url) URL.revokeObjectURL(it.url);
-    it.prep = await prepare(out); it.url = URL.createObjectURL(out);
+    it.report = out.report || null; it.prep = await prepare(out); it.url = URL.createObjectURL(out);
+    if (!it.srcUrl) it.srcUrl = URL.createObjectURL(it.src);
   }
   async function addFiles(files, fromClean) {
     if (busy) return;
@@ -336,13 +377,14 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
       await api("POST", "/api/posts", { profile: pq.split("=")[1], type: t, media, caption, publishAt: now ? undefined : when.toISOString(), firstComment: first, alsoStory: story,
         altText: t === "image" ? items[0].alt || "" : "", altTexts: t === "carousel" ? items.map((it) => (it.prep.kind === "image" ? it.alt || "" : "")) : undefined });
       st(now ? `Sent - it will appear on @${who.username} within a few minutes.` : `Scheduled for ${when.toLocaleString()} on @${who.username} ✓ - see the calendar above.`);
-      items.forEach((it) => URL.revokeObjectURL(it.url)); items = [];
+      items.forEach((it) => { URL.revokeObjectURL(it.url); if (it.srcUrl) URL.revokeObjectURL(it.srcUrl); }); items = [];
       $(".caption").value = ""; $(".fcomment").value = ""; $(".alsostory").checked = true; $(".when").value = local(defaultWhen());
       $(".ptype").value = "image"; if (tools.resetPlanFilter) tools.resetPlanFilter(); showF();      // next post starts fresh: Photo post, Original
       list();
     } catch (e) { st("Error: " + e.message); }
     busy = false; drawItems();
   }
+  $(".pvbtn").onclick = () => preview(0);
   $(".sched").onclick = () => submit(false);
   $(".now").onclick = () => submit(true);
   const splitTags = (text) => { const tags = text.match(/#[^\s#]+/g) || []; return { text: text.replace(/(^|\s)#[^\s#]+/g, "").replace(/[ \t]+\n/g, "\n").trim(), tags: tags.join(" ") }; };

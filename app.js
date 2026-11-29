@@ -139,29 +139,43 @@ async function openFilterSheet(kind, source, onDone) {
 
 // one-tap cleaning for the hands-off posting pipeline (Schedule tab): hidden tags out, known logos out
 // (+ @avikaslife tag), your Tag Remover filter applied. Photos come back as JPEG, videos as MP4.
-async function autoClean(file, onStep = () => {}, chosen = null) {   // chosen = filter picked in Auto-plan (null = Original)
+async function autoClean(file, onStep = () => {}, chosen = null) {   // chosen = filter picked for the post (null = Original)
+  // returns the cleaned File with file.report = what was found and what is left (shown in New post as the "cleaning check")
+  const names = (ms) => [...new Set((ms || []).map((m) => m.marker))];
   const isVideo = file.type.startsWith("video/") || /\.(mp4|mov|m4v)$/i.test(file.name);
-  if (isVideo) {
-    onStep("looking for logos");
-    const r = await analyzeVideo(file), f = chosen || { id: "none" };
-    const out = await cleanVideo(file, r.boxes, true, 1, (p, w) => onStep(`${w}${p != null ? ` ${Math.round(p * 100)}%` : ""}`), templates, f.id !== "none" ? f : null);
-    return new File([out.blob], `VID_${stamp()}.mp4`, { type: "video/mp4" });
-  }
-  const bytes = new Uint8Array(await file.arrayBuffer()), { format } = M.listImageMetadata(bytes);
-  if (!format) throw new Error("Not a JPG, PNG or WebP photo.");
   const f = chosen || { id: "none" }, filt = f.id !== "none" ? f : null;
+  if (isVideo) {
+    onStep("looking for tags & logos");
+    const r = await analyzeVideo(file);
+    const out = await cleanVideo(file, r.boxes, true, 1, (p, w) => onStep(`${w}${p != null ? ` ${Math.round(p * 100)}%` : ""}`), templates, filt);
+    const res = new File([out.blob], `VID_${stamp()}.mp4`, { type: "video/mp4" });
+    onStep("checking the result");
+    res.report = { found: names(r.markers), logos: r.boxes.length, brand: r.boxes.length > 0, left: names(await M.scanVideoFile(res)), filter: filt ? filterLabel(filt) : null, metaBefore: (r.metadata || []).length, metaLeft: 0, note: r.note || "" };
+    return res;
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer()), { format, blocks } = M.listImageMetadata(bytes);
+  if (!format) throw new Error("Not a JPG, PNG or WebP photo.");
+  const found = names(M.scanImage(bytes));
   const bmp = await createImageBitmap(file), c = new OffscreenCanvas(bmp.width, bmp.height), ctx = c.getContext("2d");
   ctx.drawImage(bmp, 0, 0);
   let im = L.fromImageData(ctx.getImageData(0, 0, bmp.width, bmp.height));
   onStep("looking for logos");
   const boxes = L.detectPhotoLogo(im, templates);
-  if (!boxes.length && !filt && format === "jpeg") return new File([M.stripImage(bytes)], `IMG_${stamp()}.jpg`, { type: "image/jpeg" });
-  if (boxes.length) { onStep("removing logo"); im = L.removeLogosFromPhoto(im, boxes, templates); }
-  ctx.putImageData(L.toImageData(im), 0, 0);
-  if (filt) { onStep(`filter ${filterById(filt.id).name}`); const fd = ctx.getImageData(0, 0, c.width, c.height); applyFilter(fd, filt.id, filt.strength); ctx.putImageData(fd, 0, 0); }
-  for (const b of boxes) drawTag(ctx, b);
-  const enc = await c.convertToBlob({ type: "image/jpeg", quality: 0.97 });
-  return new File([M.stripImage(new Uint8Array(await enc.arrayBuffer()))], `IMG_${stamp()}.jpg`, { type: "image/jpeg" });
+  let res;
+  if (!boxes.length && !filt && format === "jpeg") res = new File([M.stripImage(bytes)], `IMG_${stamp()}.jpg`, { type: "image/jpeg" });
+  else {
+    if (boxes.length) { onStep("removing logo"); im = L.removeLogosFromPhoto(im, boxes, templates); }
+    ctx.putImageData(L.toImageData(im), 0, 0);
+    if (filt) { onStep(`filter ${filterById(filt.id).name}`); const fd = ctx.getImageData(0, 0, c.width, c.height); applyFilter(fd, filt.id, filt.strength); ctx.putImageData(fd, 0, 0); }
+    for (const b of boxes) drawTag(ctx, b);            // @avikaslife tag where a logo was removed
+    const enc = await c.convertToBlob({ type: "image/jpeg", quality: 0.97 });
+    res = new File([M.stripImage(new Uint8Array(await enc.arrayBuffer()))], `IMG_${stamp()}.jpg`, { type: "image/jpeg" });
+  }
+  onStep("checking the result");
+  const outBytes = new Uint8Array(await res.arrayBuffer());
+  res.report = { found, logos: boxes.length, brand: boxes.length > 0, left: names(M.scanImage(outBytes)), filter: filt ? filterLabel(filt) : null,
+    metaBefore: blocks.length, metaLeft: M.listImageMetadata(outBytes).blocks.filter((b) => !/ICC/.test(b)).length, note: "" };   // the colour profile (ICC) is kept on purpose: it has no AI info
+  return res;
 }
 
 // "Copy from Instagram": original photo + the same photo with Instagram's filter -> your own filter
@@ -404,7 +418,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "24";
+export const APP_VERSION = "25";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 if (!native() && "serviceWorker" in navigator) {
