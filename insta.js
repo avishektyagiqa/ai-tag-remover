@@ -597,7 +597,7 @@ export function setupAuto(root, menu) {
     planned: "Replies the bot will post at the next hourly check (only while auto-reply is ON). ✗ cancels one; Post now sends it right away.",
     replied: "What the bot replied. Undo deletes that reply from Instagram.",
     hidden: "Comments hidden because they mention AI. Unhide shows them again.",
-    skipped: "Not replied: spam, rude, only tagging friends, or skipped by you. You can still reply to one with ✓.",
+    skipped: "Not replied: spam, rude, only tagging friends, people already answered on that post, extra comments from the same person, or skipped by you. You can still reply to one with ✓.",
   };
   const when = (t) => (t ? new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
@@ -646,7 +646,7 @@ export function setupAuto(root, menu) {
     const head = `<div style="display:flex;gap:10px">${pic}<div style="flex:1;min-width:0">
         <div style="display:flex;justify-content:space-between;gap:6px"><b>@${esc(i.user)}</b><span class="hint">${when(i.at)}</span></div>
         <div class="selectable">${esc(i.text)}</div>
-        <div class="hint">${esc(i.reason || "")}${i.lang === "hinglish" ? " · Hinglish" : ""}${i.error ? ` · <span style="color:var(--bad)">${esc(i.error)}</span>` : ""}</div></div></div>`;
+        <div class="hint">${esc(i.reason || "")}${i.lang === "hinglish" ? " · Hinglish" : ""}${i.others ? ` · +${i.others} other comment${i.others > 1 ? "s" : ""} from this person (skipped)` : ""}${i.held ? " · used if you skip their chosen one" : ""}${i.error ? ` · <span style="color:var(--bad)">${esc(i.error)}</span>` : ""}</div></div></div>`;
     const open = i.permalink ? `<a class="btn small" href="${esc(i.permalink)}" target="_blank" rel="noopener">Post</a>` : "";
     let body = "";
     if (i.action === "review" || ((i.action === "skipped" || i.action === "rejected") && tab === "skipped")) {
@@ -677,7 +677,7 @@ export function setupAuto(root, menu) {
           const done = (msg) => { el.style.opacity = 0.45; el.querySelectorAll("button,textarea").forEach((b) => (b.disabled = true)); el.insertAdjacentHTML("beforeend", `<div class="hint">${msg}</div>`); status(); };
           const b = (sel, fn) => { const x = el.querySelector(sel); if (x) x.onclick = async () => { try { await fn(); } catch (e) { alert(e.message); } }; };
           b(".ok", async () => { await op("approve", { reply: el.querySelector(".rtext").value }); done("Approved ✓ - will be posted at the next hourly check"); });
-          b(".no", async () => { await op(el.querySelector(".now") ? "cancel" : "skip"); done("Skipped ✓"); });
+          b(".no", async () => { const r = await op(el.querySelector(".now") ? "cancel" : "skip"); done(r.fallback ? "Skipped ✓ - their next-best comment on this post was picked instead (see Planned / Needs OK)" : "Skipped ✓"); });
           b(".now", async () => { if (!confirm("Post this on Instagram now?")) return; await op("post-now"); done("Done ✓"); });
           b(".undo", async () => { if (!confirm("Delete this reply from Instagram?")) return; await op("undo"); done("Reply deleted ✓"); });
           b(".unhide", async () => { await op("unhide"); done("Unhidden ✓"); });
