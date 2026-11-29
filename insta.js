@@ -380,7 +380,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     } catch (e) { $(".plist").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
   }
   $(".refresh").onclick = list;
-  window.addEventListener("profilechange", () => { if (root.classList.contains("active")) list(); });
+  window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) list(); });
   return { show: async () => { await profiles.load().catch(() => {}); list(); } };
 }
 
@@ -390,7 +390,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
 // load(cursor) -> { items, next }   (cursor is null for the first page)
 // add(items)   -> puts them on screen, returns how many were shown (filters may hide some)
 // top: true    -> older items appear ABOVE (chat), loaded when you scroll up
-function pager(list, load, add, { empty = "Nothing here.", top = false, more: label = "Load more" } = {}) {
+function pager(list, load, add, { empty = "Nothing here.", top = false, more: label = "Load more", auto = true } = {}) {
   const tail = document.createElement("div"); tail.className = "more";
   top ? list.before(tail) : list.after(tail);
   let next = null, first = true, busy = false, done = false, shown = 0, alive = true;
@@ -411,11 +411,11 @@ function pager(list, load, add, { empty = "Nothing here.", top = false, more: la
       tail.innerHTML = `<p class="hint">${esc(e.message)}</p><button class="btn small more-btn">Try again</button>`; tail.querySelector(".more-btn").onclick = go; return;
     }
     busy = false; idle();
-    if (!top && !done && near()) setTimeout(go, 50);        // still at the bottom (or the filter hid everything) -> keep going
+    if (auto && !top && !done && near()) setTimeout(go, 50);        // still at the bottom (or the filter hid everything) -> keep going
   }
-  const io = new IntersectionObserver((es) => { if (!first && es.some((e) => e.isIntersecting)) go(); }, { rootMargin: "120px" });
+  const io = new IntersectionObserver((es) => { if (auto && !first && es.some((e) => e.isIntersecting)) go(); }, { rootMargin: "120px" });
   io.observe(tail);
-  const onScroll = () => { if (!first && !busy && !done && near()) go(); };     // backup for phones where the observer is lazy
+  const onScroll = () => { if (auto && !first && !busy && !done && near()) go(); };     // backup for phones where the observer is lazy
   addEventListener("scroll", onScroll, { passive: true });
   go();
   return { stop() { alive = false; io.disconnect(); removeEventListener("scroll", onScroll); tail.remove(); } };
@@ -489,7 +489,7 @@ export function setupComments(root, menu) {
     .map((x) => x.media_type === "VIDEO" ? (x.thumbnail_url || "") : (x.media_url || x.thumbnail_url || "")).filter(Boolean);
   const kindIcon = (m) => m.media_type === "CAROUSEL_ALBUM" ? "▦" : (m.media_type === "VIDEO" || m.media_product_type === "REELS") ? "▶" : "";
   const ago = (t) => { const d = (Date.now() - new Date(t)) / 864e5; return d < 1 ? "today" : d < 2 ? "yesterday" : d < 30 ? `${Math.floor(d)}d ago` : new Date(t).toLocaleDateString(); };
-  const showFeed = (on) => { $(".feed-wrap").hidden = !on; $(".style-card").style.display = on ? "" : "none"; $(".cview").hidden = on; };
+  const showFeed = (on) => { $(".feed-wrap").hidden = !on; $(".style-card").style.display = on ? "" : "none"; $(".cview").hidden = on; (root.closest(".page") || root).classList.toggle("post-open", !on); };
 
   function feed() {
     const c = profiles.current();
@@ -516,7 +516,7 @@ export function setupComments(root, menu) {
         }).join(""));
         $(".feed").querySelectorAll(".post:not([data-on])").forEach((d) => { d.dataset.on = 1; d.onclick = () => open(d.dataset.id); });
         return items.length;
-      }, { empty: `No posts found on @${c.username}.`, more: "Load more posts" });
+      }, { empty: `No posts found on @${c.username}.`, more: "Load more posts", auto: false });
   }
 
   function open(id) {
@@ -570,7 +570,7 @@ export function setupComments(root, menu) {
   // back keeps the posts you already loaded and your place in the list
   $(".back").onclick = () => { cPager?.stop(); cPager = null; current = null; showFeed(true); window.scrollTo(0, feedScroll); };
   $(".refresh").onclick = feed;
-  window.addEventListener("profilechange", () => { if (root.classList.contains("active")) feed(); });
+  window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) feed(); });
   return { show: async () => { await profiles.load().catch(() => {}); if (!posts.length || !current) feed(); } };
 }
 
@@ -691,7 +691,7 @@ export function setupMessages(root, menu) {
   $(".waiting").onchange = list;
   $(".back").onclick = () => { chatPager?.stop(); chatPager = null; $(".mview").hidden = true; $(".mlist-wrap").hidden = false; window.scrollTo(0, listScroll); };
   $(".refresh").onclick = list;
-  window.addEventListener("profilechange", () => { if (root.classList.contains("active")) list(); });
+  window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) list(); });
   return { show: async () => { await profiles.load().catch(() => {}); if (!chatPager) list(); } };
 }
 
@@ -848,6 +848,6 @@ export function setupAuto(root, menu) {
   root.querySelectorAll(".segs button").forEach((b) => (b.onclick = () => {
     tab = b.dataset.tab; root.querySelectorAll(".segs button").forEach((x) => x.classList.toggle("on", x === b)); load();
   }));
-  window.addEventListener("profilechange", () => { if (root.classList.contains("active")) { status(); load(); } });
+  window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) { status(); load(); } });
   return { show: async () => { await profiles.load().catch(() => {}); await status(); load(); } };
 }

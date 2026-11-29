@@ -404,7 +404,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "16";
+export const APP_VERSION = "17";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 if (!native() && "serviceWorker" in navigator) {
@@ -428,12 +428,15 @@ ready().then(() => {
   setupPage("images"); setupPage("videos");
   const menu = setupProfileMenu(document.getElementById("profileBtn"));
   const sch = setupSchedule(document.getElementById("page-schedule"), () => cleaned.slice(), menu, { autoClean, filterName: (k) => filterLabel(getFilter(k)) });
-  const com = setupComments(document.getElementById("page-comments"), menu);
+  const com = setupComments(document.getElementById("comments-part"), menu);
   const msg = setupMessages(document.getElementById("page-messages"), menu);
-  tabHooks.schedule = sch.show; tabHooks.comments = com.show; tabHooks.messages = msg.show;
-  const auto = setupAuto(document.getElementById("page-auto"), menu);
-  tabHooks.auto = auto.show;
+  const auto = setupAuto(document.getElementById("auto-part"), menu);
+  // Comments tab: your comments first, the auto-reply section below
+  tabHooks.schedule = sch.show; tabHooks.comments = () => { com.show(); auto.show(); }; tabHooks.messages = msg.show;
   // opened from a notification: go straight to that tab
   const wantTab = new URLSearchParams(location.search).get("tab");
-  if (wantTab) { const b = document.querySelector(`.tabs button[data-page="${wantTab}"]`); if (b) setTimeout(() => b.click(), 50); }
+  if (wantTab) {
+    const b = document.querySelector(`.tabs button[data-page="${wantTab === "auto" ? "comments" : wantTab}"]`);
+    if (b) setTimeout(() => { b.click(); if (wantTab === "auto") setTimeout(() => document.getElementById("auto-reply").scrollIntoView({ behavior: "smooth" }), 600); }, 50);
+  }
 }).catch((e) => { document.getElementById("loading").textContent = "Failed to load: " + e.message; });

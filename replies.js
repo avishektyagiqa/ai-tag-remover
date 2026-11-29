@@ -48,7 +48,14 @@ const BASE = {
 };
 
 export function loadStyle(who) {
-  try { const s = JSON.parse(localStorage.getItem(KEY(who)) || "null"); if (s && s.kinds) return s; } catch (e) {}
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY(who)) || "null");
+    if (s && s.kinds) return {                      // fill anything missing (old or damaged saved style) from the starting style
+      ...BASE, ...s, kinds: { ...BASE.kinds, ...s.kinds },
+      emojis: Object.keys(s.emojis || {}).length ? s.emojis : BASE.emojis, words: Object.keys(s.words || {}).length ? s.words : BASE.words,
+      mentionRate: Number.isFinite(s.mentionRate) ? s.mentionRate : BASE.mentionRate, thanksRate: Number.isFinite(s.thanksRate) ? s.thanksRate : BASE.thanksRate,
+    };
+  } catch (e) {}
   return BASE;
 }
 
