@@ -154,8 +154,26 @@ const whoLine = (menu) => {
 };
 
 // ---------------------------------------------------------------- Schedule tab
-export function setupSchedule(root, getCleaned, menu) {
+export function setupSchedule(root, getCleaned, menu, tools = {}) {
   root.innerHTML = `<div class="who-slot"></div><div class="sched-body">
+  <div class="card report"><div style="display:flex;justify-content:space-between;align-items:center"><b>📊 This week</b><button class="btn small rref">Refresh</button></div><div class="rbody hint">Loading...</div></div>
+  <div class="card aplan">
+    <b>⚡ Auto-plan my week</b>
+    <div class="hint" style="margin:4px 0 8px">Pick photos/videos once. The app removes hidden tags & logos, applies your filter, adds a caption from your saved captions, and schedules them at your best times.</div>
+    <div class="row"><button class="btn small ap-pick">+ Choose photos / videos</button><span class="hint ap-count"></span><input type="file" class="ap-file" multiple accept="image/*,video/*" hidden></div>
+    <div class="opts" style="margin-top:6px">
+      <label>Posts per day <select class="ap-per"><option value="1">1</option><option value="2">2</option></select></label>
+      <label>Start <input type="date" class="inp ap-start" style="width:auto;margin:0"></label>
+      <label>Captions <select class="ap-cap"><option value="rotate">Rotate my saved captions</option><option value="none">Leave empty (I'll write)</option></select></label>
+      <label>Put #hashtags in the first comment <input type="checkbox" class="ap-hash" checked></label>
+      <label>Also share each post as a Story <input type="checkbox" class="ap-story"></label>
+    </div>
+    <div class="hint ap-filter"></div>
+    <button class="btn primary ap-make" style="width:100%;margin-top:6px" disabled>Make my plan</button>
+    <div class="status ap-status"></div>
+    <div class="ap-list"></div>
+    <button class="btn primary ap-go" style="width:100%;margin-top:6px" hidden>Schedule all</button>
+  </div>
   <div class="card">
     <b>New post</b>
     <div class="opts" style="margin-top:8px">
@@ -166,6 +184,8 @@ export function setupSchedule(root, getCleaned, menu) {
     <textarea class="inp caption" rows="5" placeholder="Caption... #hashtags"></textarea>
     <div class="hint ccount"></div>
     <div class="row"><select class="inp saved"><option value="">Saved captions & hashtag sets...</option></select><button class="btn small save-cap">Save this caption</button></div>
+    <textarea class="inp fcomment" rows="2" placeholder="First comment (optional) - e.g. your hashtags, posted right after"></textarea>
+    <div class="row"><button class="btn small mvtags">Move #hashtags to first comment</button><label class="hint" style="display:flex;align-items:center;gap:8px">Also share as a Story <input type="checkbox" class="alsostory"></label></div>
     <label class="hint">When</label><input class="inp when" type="datetime-local">
     <div class="row"><button class="btn primary sched" style="flex:1">Schedule</button><button class="btn now">Post now</button></div>
     <div class="status s-status"></div><div class="hint quota"></div>
@@ -217,14 +237,115 @@ export function setupSchedule(root, getCleaned, menu) {
       const media = [];
       for (let i = 0; i < picked.length; i++) { st(`Uploading ${i + 1}/${picked.length}...`); media.push(await api("POST", "/api/media", undefined, { blob: picked[i].blob, type: picked[i].type })); }
       st("Scheduling...");
-      await api("POST", "/api/posts", { profile: pq.split("=")[1], type, media, caption, publishAt: now ? undefined : when.toISOString() });
+      await api("POST", "/api/posts", { profile: pq.split("=")[1], type, media, caption, publishAt: now ? undefined : when.toISOString(), firstComment: $(".fcomment").value, alsoStory: $(".alsostory").checked });
       st(now ? `Sent - it will appear on @${who.username} within a few minutes.` : `Scheduled for ${when.toLocaleString()} on @${who.username}.`);
-      picked = []; drawPicked(); $(".caption").value = ""; count(); list();
+      picked = []; drawPicked(); $(".caption").value = ""; $(".fcomment").value = ""; $(".alsostory").checked = false; count(); list();
     } catch (e) { st("Error: " + e.message); }
     $(".sched").disabled = $(".now").disabled = false;
   }
   $(".sched").onclick = () => submit(false);
   $(".now").onclick = () => submit(true);
+  const splitTags = (text) => { const tags = text.match(/#[^\s#]+/g) || []; return { text: text.replace(/(^|\s)#[^\s#]+/g, "").replace(/[ \t]+\n/g, "\n").trim(), tags: tags.join(" ") }; };
+  $(".mvtags").onclick = () => { const s = splitTags($(".caption").value); if (!s.tags) return; $(".caption").value = s.text; $(".fcomment").value = [$(".fcomment").value, s.tags].filter(Boolean).join(" "); count(); };
+
+  // ---------------------------------------------------------------- weekly report card
+  async function loadReport() {
+    const box = $(".rbody");
+    try {
+      const r = await api("GET", `/api/report?${profiles.q()}`), n = (v) => (v == null ? "–" : Number(v).toLocaleString());
+      box.classList.remove("hint");
+      box.innerHTML = `<div class="rgrid">
+          <div><b>${n(r.followers)}</b><span>followers</span></div>
+          <div><b class="${r.gained > 0 ? "up" : r.gained < 0 ? "down" : ""}">${r.gained == null ? "–" : (r.gained > 0 ? "+" : "") + r.gained}</b><span>${r.gained == null ? "gained (counting starts today)" : `gained since ${esc(r.since)}`}</span></div>
+          <div><b>${r.posts}</b><span>posts</span></div><div><b>${n(r.likes)}</b><span>likes</span></div>
+          <div><b>${n(r.comments)}</b><span>comments</span></div><div><b>${r.botReplies}</b><span>bot replies</span></div></div>
+        ${r.best ? `<a class="rbest" href="${esc(r.best.permalink)}" target="_blank" rel="noopener"><img src="${esc(r.best.thumb)}" alt=""><div><b>Best post this week</b><div class="hint">♥ ${r.best.likes} · 💬 ${r.best.comments}</div><div class="hint cap">${esc(r.best.caption)}</div></div></a>` : `<div class="hint">No posts in the last 7 days.</div>`}
+        <div class="hint">${r.botHidden ? `${r.botHidden} AI comment${r.botHidden > 1 ? "s" : ""} hidden · ` : ""}${r.needsOk ? `<b>${r.needsOk}</b> comment${r.needsOk > 1 ? "s" : ""} need your OK (Auto tab)` : "Nothing waiting for your OK"}</div>`;
+    } catch (e) { box.textContent = e.message; }
+  }
+  $(".rref").onclick = loadReport;
+
+  // ---------------------------------------------------------------- hands-off posting pipeline
+  let apFiles = [], plan = [];
+  const tomorrow = new Date(Date.now() + 864e5); $(".ap-start").value = new Date(tomorrow - tomorrow.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  const apInfo = () => {
+    $(".ap-count").textContent = apFiles.length ? `${apFiles.length} chosen` : "";
+    $(".ap-make").disabled = !apFiles.length;
+    $(".ap-filter").textContent = tools.filterName ? `Filter: photos ${tools.filterName("images")}, videos ${tools.filterName("videos")} (change it in Tag Remover → Filter)` : "";
+  };
+  apInfo();
+  $(".ap-pick").onclick = () => $(".ap-file").click();
+  $(".ap-file").onchange = async () => {
+    // Android only lets the app read picked files for a short time -> copy them right away
+    apFiles = await Promise.all([...$(".ap-file").files].slice(0, 20).map(async (f) => new File([await f.arrayBuffer()], f.name, { type: f.type })));
+    $(".ap-file").value = ""; apInfo();
+  };
+  const apSt = (t) => ($(".ap-status").textContent = t || "");
+  const local = (d) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  $(".ap-make").onclick = async () => {
+    let pq; try { pq = profiles.q(); } catch (e) { return alert(e.message); }
+    if (!tools.autoClean) return alert("Update the app first.");
+    $(".ap-make").disabled = true; $(".ap-go").hidden = true; plan = []; $(".ap-list").innerHTML = "";
+    try {
+      apSt("Finding your best times...");
+      let hours = [19, 21];
+      try { const bt = await api("GET", `/api/best-times?${pq}`); hours = bt.ranked.map((x) => x.hour); } catch (e) { /* defaults */ }
+      const per = +$(".ap-per").value, use = hours.slice(0, per).sort((a, b) => a - b);
+      const taken = new Set((await api("GET", `/api/posts?${pq}`)).filter((p) => p.status === "scheduled").map((p) => Math.floor(p.publishAt / 36e5)));
+      const slots = []; const day = new Date($(".ap-start").value + "T00:00");
+      for (let i = 0; slots.length < apFiles.length && i < 120; i++) for (const h of use) {
+        if (slots.length >= apFiles.length) break;
+        const t = new Date(day.getFullYear(), day.getMonth(), day.getDate() + i, h, 3 + Math.floor(Math.random() * 18));   // a few minutes past the hour, like a person
+        if (t > Date.now() + 15 * 6e4 && !taken.has(Math.floor(t / 36e5))) slots.push(t);
+      }
+      const saved = caps(), rotate = $(".ap-cap").value === "rotate" && saved.length, hashFirst = $(".ap-hash").checked, story = $(".ap-story").checked;
+      for (let i = 0; i < apFiles.length; i++) {
+        const f = apFiles[i];
+        apSt(`Cleaning ${i + 1}/${apFiles.length}...`);
+        const clean = await tools.autoClean(f, (w) => apSt(`Cleaning ${i + 1}/${apFiles.length}: ${w}`));
+        const prep = await prepare(clean);
+        let caption = rotate ? saved[i % saved.length] : "", first = "";
+        if (hashFirst && caption) { const s = splitTags(caption); caption = s.text; first = s.tags; }
+        plan.push({ prep, url: URL.createObjectURL(clean), when: slots[i], caption, first, story, type: prep.kind === "video" ? "reel" : "image" });
+      }
+      drawPlan(); apSt(`Plan ready: ${plan.length} post${plan.length > 1 ? "s" : ""}. Check the times and captions, then tap Schedule all.`);
+      $(".ap-go").hidden = !plan.length;
+    } catch (e) { apSt("Error: " + e.message); }
+    $(".ap-make").disabled = false;
+  };
+  function drawPlan() {
+    $(".ap-list").innerHTML = plan.map((p, i) => `<div class="aprow" data-i="${i}">
+        ${p.prep.kind === "video" ? `<video src="${p.url}#t=0.5" muted playsinline></video>` : `<img src="${p.url}" alt="">`}
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;gap:6px;align-items:center"><input class="inp apw" type="datetime-local" value="${p.when ? local(p.when) : ""}" style="margin:0"><button class="btn small apx">×</button></div>
+          <div class="hint">${p.type === "reel" ? "Reel" : "Photo post"}${p.story ? " + Story" : ""}${p.prep.warn ? ` · <span style="color:var(--warn)">${esc(p.prep.warn)}</span>` : ""}</div>
+          <textarea class="inp apc" rows="2" placeholder="Caption">${esc(p.caption)}</textarea>
+          <textarea class="inp apf" rows="1" placeholder="First comment (hashtags)">${esc(p.first)}</textarea>
+        </div></div>`).join("");
+    $(".ap-list").querySelectorAll(".aprow").forEach((row) => {
+      const p = plan[+row.dataset.i];
+      row.querySelector(".apw").onchange = (e) => (p.when = new Date(e.target.value));
+      row.querySelector(".apc").oninput = (e) => (p.caption = e.target.value);
+      row.querySelector(".apf").oninput = (e) => (p.first = e.target.value);
+      row.querySelector(".apx").onclick = () => { plan.splice(+row.dataset.i, 1); drawPlan(); $(".ap-go").hidden = !plan.length; };
+    });
+    $(".ap-go").textContent = `Schedule all ${plan.length}`;
+  }
+  $(".ap-go").onclick = async () => {
+    let pq; try { pq = profiles.q(); } catch (e) { return alert(e.message); }
+    if (plan.some((p) => !p.when || isNaN(p.when) || p.when < Date.now())) return alert("Every post needs a time in the future.");
+    if (!confirm(`Schedule ${plan.length} post${plan.length > 1 ? "s" : ""} on @${profiles.current().username}?`)) return;
+    $(".ap-go").disabled = true;
+    try {
+      for (let i = 0; i < plan.length; i++) {
+        const p = plan[i]; apSt(`Uploading ${i + 1}/${plan.length}...`);
+        const m = await api("POST", "/api/media", undefined, { blob: p.prep.blob, type: p.prep.type });
+        await api("POST", "/api/posts", { profile: pq.split("=")[1], type: p.type, media: [m], caption: p.caption, firstComment: p.first, alsoStory: p.story, publishAt: p.when.toISOString() });
+      }
+      apSt(`Scheduled ${plan.length} ✓ - see the list below.`); plan = []; apFiles = []; drawPlan(); apInfo(); $(".ap-go").hidden = true; list();
+    } catch (e) { apSt("Error: " + e.message + " (the ones before it are scheduled)"); list(); }
+    $(".ap-go").disabled = false;
+  };
 
   let schedPager = null;
   const LABEL = { scheduled: ["Scheduled", "var(--accent)"], processing: ["Posting...", "var(--warn)"], published: ["Posted ✓", "var(--ok)"], failed: ["Failed", "var(--bad)"], cancelled: ["Cancelled", "var(--muted)"] };
@@ -234,6 +355,7 @@ export function setupSchedule(root, getCleaned, menu) {
     $(".sched-body").style.display = c ? "" : "none";
     if (!c) return;
     $(".ptitle").textContent = `Posts on @${c.username}`;
+    loadReport(); apInfo();
     try {
       const posts = await api("GET", `/api/posts?${profiles.q()}`);
       const up = posts.filter((p) => p.status === "scheduled" || p.status === "processing").sort((a, b) => a.publishAt - b.publishAt);
@@ -573,6 +695,30 @@ export function setupMessages(root, menu) {
   return { show: async () => { await profiles.load().catch(() => {}); if (!chatPager) list(); } };
 }
 
+// ---------------------------------------------------------------- phone notifications
+// iPhone: works in the home-screen app (iOS 16.4+). The helper sends an empty push; the app's
+// service worker fetches the text (e.g. "3 comments need your OK") and shows it.
+const b64uToBytes = (s) => { const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+async function pushOn() {
+  if (native()) throw new Error("Notifications work in the iPhone home-screen app. In this Android app they aren't available yet.");
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) throw new Error("This browser can't receive notifications. On iPhone, open the app from its Home Screen icon (iOS 16.4 or newer).");
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") throw new Error("Notifications were not allowed. You can allow them in iPhone Settings → Notifications → AI Tag Remover.");
+  const { key } = await api("GET", "/api/push/key");
+  if (!key) throw new Error("Notifications aren't set up on the helper yet.");
+  const reg = await navigator.serviceWorker.ready;
+  const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(key) }));
+  const { id } = await api("POST", "/api/push/subscribe", { subscription: sub.toJSON(), name: /iPhone|iPad/.test(navigator.userAgent) ? "iPhone" : "phone" });
+  await (await caches.open("aitr-push")).put("push-config", new Response(JSON.stringify({ helper: cfg().url, id })));
+  localStorage.setItem("aitr.pushId", id);
+}
+async function pushOff() {
+  const id = localStorage.getItem("aitr.pushId"); localStorage.removeItem("aitr.pushId");
+  if (id) await api("POST", "/api/push/unsubscribe", { id }).catch(() => {});
+  const reg = await navigator.serviceWorker.ready.catch(() => null), sub = reg && (await reg.pushManager.getSubscription());
+  if (sub) await sub.unsubscribe().catch(() => {});
+}
+
 // ---------------------------------------------------------------- Auto-reply tab
 // The helper replies to comments by itself, hourly 9 AM - 9 PM (India time), only when switched ON here.
 // Everything it plans or did is listed here: Planned / Needs your OK / Replied / Hidden / Skipped.
@@ -619,6 +765,7 @@ export function setupAuto(root, menu) {
         <div class="hint">Style: learned from ${st.style.learnedFrom} of your replies${st.style.learnedAt ? ` (${when(st.style.learnedAt)})` : ""}, ${st.style.approvedRules} of your own answers. Re-learns every Monday 8:00.</div>
         ${st.lastError ? `<div class="hint" style="color:var(--bad)">Last problem: ${esc(st.lastError.message)}</div>` : ""}
         <div class="row"><button class="btn small check">Check now</button><button class="btn small train">Learn my style now</button>${on ? `<button class="btn small pause">${st.paused ? "Resume today" : "Pause today"}</button>` : ""}</div>
+        <div class="row nrow">${localStorage.getItem("aitr.pushId") ? `<span class="hint">🔔 Notifications on</span><button class="btn small ntest">Send test</button><button class="btn small noff">Turn off</button>` : `<button class="btn small non">🔔 Turn on notifications</button>`}</div>
         <div class="hint amsg"></div>`;
       for (const [k, v] of Object.entries(st.counts)) { const b = root.querySelector(`.segs [data-tab="${k}"] .n`); if (b) b.textContent = v ? ` ${v}` : ""; }
       $(".ena").onchange = async (e) => {
@@ -637,6 +784,9 @@ export function setupAuto(root, menu) {
         try { let r; do { r = await api("POST", `/api/auto/train?${profiles.q()}`); } while (!r.done); m.textContent = `Learned from ${r.learnedFrom} of your replies ✓`; status(); }
         catch (x) { m.textContent = x.message; }
       };
+      if ($(".non")) $(".non").onclick = async () => { try { await pushOn(); status(); } catch (x) { alert(x.message); } };
+      if ($(".ntest")) $(".ntest").onclick = async () => { try { const r = await api("POST", "/api/push/test"); if (!r.sent) alert("Sent, but no phone confirmed it. If nothing arrives, turn notifications off and on again."); } catch (x) { alert(x.message); } };
+      if ($(".noff")) $(".noff").onclick = async () => { await pushOff().catch(() => {}); status(); };
       if ($(".pause")) $(".pause").onclick = async () => { await api("POST", `/api/auto/settings?${profiles.q()}`, { paused: !st.paused }).catch((x) => alert(x.message)); status(); };
     } catch (e) { $(".astatus").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
   }

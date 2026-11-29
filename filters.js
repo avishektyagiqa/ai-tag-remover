@@ -114,11 +114,28 @@ export const FILTERS = [
   { id: "inkwell", name: "Inkwell", group: "classic", bw: true, css: [["sepia", 0.3], ["contrast", 1.1], ["brightness", 1.1], ["grayscale", 1]] },
   { id: "willow", name: "Willow", group: "classic", css: [["grayscale", 0.5], ["contrast", 0.95], ["brightness", 0.9]], layers: [{ c: hex("#d8cdcb"), a: 1, mode: "color" }] },
 ];
-const BY = Object.fromEntries(FILTERS.map((f) => [f.id, f]));
+let BY = Object.fromEntries(FILTERS.map((f) => [f.id, f]));
 export const filterById = (id) => BY[id] || BY.none;
 const prepared = {};
+
+// ---- "My filters": copied from Instagram with learnfilter.js, kept on this phone
+const MYKEY = "aitr.myfilters";
+const b64ToLut = (s) => Float32Array.from(atob(s), (ch) => ch.charCodeAt(0) / 255);
+export function myFilters() { try { return JSON.parse(localStorage.getItem(MYKEY) || "[]"); } catch (e) { return []; } }
+function register() {
+  for (let i = FILTERS.length - 1; i >= 0; i--) if (FILTERS[i].group === "mine") FILTERS.splice(i, 1);
+  const mine = typeof localStorage === "undefined" ? [] : myFilters();
+  FILTERS.splice(1, 0, ...mine.map((m) => ({ id: m.id, name: m.name, group: "mine", bw: !!m.bw, learned: { N: m.N, lut: b64ToLut(m.lut), vignette: m.vignette || 0 } })));
+  BY = Object.fromEntries(FILTERS.map((f) => [f.id, f]));
+  for (const k of Object.keys(prepared)) if (k.startsWith("my_")) delete prepared[k];
+}
+export function saveMyFilter(m) { const all = myFilters().filter((x) => x.id !== m.id); all.unshift(m); localStorage.setItem(MYKEY, JSON.stringify(all)); register(); }
+export function deleteMyFilter(id) { localStorage.setItem(MYKEY, JSON.stringify(myFilters().filter((x) => x.id !== id))); register(); }
+register();
+
 function prep(f) {
   if (prepared[f.id]) return prepared[f.id];
+  if (f.learned) return (prepared[f.id] = { lut: f.learned.lut, N: f.learned.N, positional: true, grain: 0, vignette: f.learned.vignette, bw: !!f.bw });
   const css = f.css ? chain(f.css) : null, layers = f.layers || [];
   const positional = layers.some((l) => l.grad) || f.grain || f.vignette;
   // colour-only filters -> 33x33x33 lookup table (fast enough for every video frame)
@@ -141,14 +158,14 @@ function prep(f) {
       const o = ((r * N + g) * N + b) * 3; lut[o] = p[0]; lut[o + 1] = p[1]; lut[o + 2] = p[2];
     }
   }
-  return (prepared[f.id] = { colour, lut, positional, grain: f.grain || 0, vignette: f.vignette || 0, bw: !!f.bw, grad: layers.some((l) => l.grad) });
+  return (prepared[f.id] = { colour, lut, N: 33, positional, grain: f.grain || 0, vignette: f.vignette || 0, bw: !!f.bw, grad: layers.some((l) => l.grad) });
 }
 
 // apply a filter to ImageData in place. strength 0..1, seed changes the grain per video frame.
 export function applyFilter(img, id, strength = 1, seed = 1) {
   const f = filterById(id);
   if (f.id === "none" || strength <= 0) return img;
-  const P = prep(f), d = img.data, W = img.width, H = img.height, N = 33, S = N - 1, p = [0, 0, 0], k = Math.min(1, strength);
+  const P = prep(f), d = img.data, W = img.width, H = img.height, N = P.N || 33, S = N - 1, p = [0, 0, 0], k = Math.min(1, strength);
   const gscale = Math.max(1, Math.round(Math.min(W, H) / 1100));       // grain size follows picture size
   for (let y = 0; y < H; y++) {
     const ny = y / (H - 1 || 1);

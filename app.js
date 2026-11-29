@@ -3,7 +3,8 @@ import * as M from "./meta.js";
 import * as L from "./logo.js";
 import { analyzeVideo, cleanVideo, videoMetadata } from "./video.js";
 import { loadBrand, drawTag } from "./tag.js";
-import { FILTERS, applyFilter, filterById } from "./filters.js";
+import { FILTERS, applyFilter, filterById, saveMyFilter, deleteMyFilter } from "./filters.js";
+import { learnFilter, packLut } from "./learnfilter.js";
 import { setupSchedule, setupComments, setupMessages, setupAuto, setupProfileMenu } from "./insta.js";
 
 const cleaned = [];          // cleaned files from this session -> "From cleaned results" in the Schedule tab
@@ -90,6 +91,7 @@ async function openFilterSheet(kind, source, onDone) {
     <div class="fcmp">${source ? `<canvas class="fafter"></canvas><canvas class="fbefore"></canvas><div class="fline"><span></span></div><span class="flab l">Before</span><span class="flab r">After</span>` : `<p class="hint" style="padding:30px 10px;text-align:center">Add a ${kind === "images" ? "photo" : "video"} above to see the before / after preview.</p>`}</div>
     ${source ? `<div class="hint" style="text-align:center;margin:4px 0 8px">Drag the line to compare before / after</div>` : ""}
     <label class="hint" style="display:flex;align-items:center;gap:10px">Strength <input type="range" class="fstr" min="10" max="100" step="5" style="flex:1"> <span class="fpct"></span></label>
+    <div class="fgroup">My filters <span class="hint">(copied from Instagram)</span></div><div class="fstrip mine"></div>
     <div class="fgroup">Your favourites</div><div class="fstrip fav"></div>
     <div class="fgroup">Classic</div><div class="fstrip classic"></div>
     <p class="hint" style="margin-top:8px">Fade, Fade Warm, Fade Cool, Graphite, Gritty and Tokyo are recreations of Instagram's look (Instagram doesn't share its exact settings). Classic filters are based on CSSgram (MIT licence).</p>
@@ -113,18 +115,104 @@ async function openFilterSheet(kind, source, onDone) {
     box.onpointerdown = (e) => { box.setPointerCapture(e.pointerId); move(e); box.onpointermove = move; };
     box.onpointerup = () => { box.onpointermove = null; };
   }
-  const strip = (group) => FILTERS.filter((f) => f.group === group).map((f) => `<button class="fth${f.id === cur.id ? " on" : ""}" data-id="${f.id}">${thumbBase ? `<canvas></canvas>` : `<span class="fnone"></span>`}<span>${esc(f.name)}</span></button>`).join("");
-  $(".fav").innerHTML = strip("fav"); $(".classic").innerHTML = strip("classic");
-  sh.querySelectorAll(".fth").forEach((b) => {
-    if (thumbBase) { const c = b.querySelector("canvas"), t = filtered(thumbBase, b.dataset.id, 1); c.width = t.width; c.height = t.height; c.getContext("2d").drawImage(t, 0, 0); }
-    b.onclick = () => { cur.id = b.dataset.id; sh.querySelectorAll(".fth").forEach((x) => x.classList.toggle("on", x === b)); draw(); };
-  });
+  const strip = (group) => FILTERS.filter((f) => f.group === group).map((f) => `<button class="fth${f.id === cur.id ? " on" : ""}" data-id="${f.id}">${thumbBase ? `<canvas></canvas>` : `<span class="fnone"></span>`}<span>${esc(f.name)}</span>${group === "mine" ? `<i class="fdel" title="Delete">✕</i>` : ""}</button>`).join("");
+  const fill = () => {
+    $(".mine").innerHTML = `<button class="fth fadd"><span class="fnone fplus">＋</span><span>Copy from Instagram</span></button>` + strip("mine");
+    $(".fav").innerHTML = strip("fav"); $(".classic").innerHTML = strip("classic");
+    sh.querySelectorAll(".fth[data-id]").forEach((b) => {
+      if (thumbBase) { const c = b.querySelector("canvas"), t = filtered(thumbBase, b.dataset.id, 1); c.width = t.width; c.height = t.height; c.getContext("2d").drawImage(t, 0, 0); }
+      b.onclick = (e) => {
+        if (e.target.classList.contains("fdel")) { if (confirm(`Delete "${filterById(b.dataset.id).name}"?`)) { if (cur.id === b.dataset.id) cur.id = "none"; deleteMyFilter(b.dataset.id); fill(); draw(); } return; }
+        cur.id = b.dataset.id; sh.querySelectorAll(".fth").forEach((x) => x.classList.toggle("on", x === b)); draw();
+      };
+    });
+    $(".fadd").onclick = () => copyFilterSheet((id) => { cur.id = id; fill(); draw(); });
+  };
+  fill();
   const str = $(".fstr"); str.value = Math.round(cur.strength * 100); $(".fpct").textContent = str.value + "%";
   str.oninput = () => { cur.strength = str.value / 100; $(".fpct").textContent = str.value + "%"; };
   str.onchange = draw;
   const close = () => { localStorage.setItem(FKEY(kind), JSON.stringify(cur)); sh.remove(); onDone && onDone(cur); };
   $(".fdone").onclick = close; sh.onclick = (e) => { if (e.target === sh) close(); };
   draw();
+}
+
+// one-tap cleaning for the hands-off posting pipeline (Schedule tab): hidden tags out, known logos out
+// (+ @avikaslife tag), your Tag Remover filter applied. Photos come back as JPEG, videos as MP4.
+async function autoClean(file, onStep = () => {}) {
+  const isVideo = file.type.startsWith("video/") || /\.(mp4|mov|m4v)$/i.test(file.name);
+  if (isVideo) {
+    onStep("looking for logos");
+    const r = await analyzeVideo(file), f = getFilter("videos");
+    const out = await cleanVideo(file, r.boxes, true, 1, (p, w) => onStep(`${w}${p != null ? ` ${Math.round(p * 100)}%` : ""}`), templates, f.id !== "none" ? f : null);
+    return new File([out.blob], `VID_${stamp()}.mp4`, { type: "video/mp4" });
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer()), { format } = M.listImageMetadata(bytes);
+  if (!format) throw new Error("Not a JPG, PNG or WebP photo.");
+  const f = getFilter("images"), filt = f.id !== "none" ? f : null;
+  const bmp = await createImageBitmap(file), c = new OffscreenCanvas(bmp.width, bmp.height), ctx = c.getContext("2d");
+  ctx.drawImage(bmp, 0, 0);
+  let im = L.fromImageData(ctx.getImageData(0, 0, bmp.width, bmp.height));
+  onStep("looking for logos");
+  const boxes = L.detectPhotoLogo(im, templates);
+  if (!boxes.length && !filt && format === "jpeg") return new File([M.stripImage(bytes)], `IMG_${stamp()}.jpg`, { type: "image/jpeg" });
+  if (boxes.length) { onStep("removing logo"); im = L.removeLogosFromPhoto(im, boxes, templates); }
+  ctx.putImageData(L.toImageData(im), 0, 0);
+  if (filt) { onStep(`filter ${filterById(filt.id).name}`); const fd = ctx.getImageData(0, 0, c.width, c.height); applyFilter(fd, filt.id, filt.strength); ctx.putImageData(fd, 0, 0); }
+  for (const b of boxes) drawTag(ctx, b);
+  const enc = await c.convertToBlob({ type: "image/jpeg", quality: 0.97 });
+  return new File([M.stripImage(new Uint8Array(await enc.arrayBuffer()))], `IMG_${stamp()}.jpg`, { type: "image/jpeg" });
+}
+
+// "Copy from Instagram": original photo + the same photo with Instagram's filter -> your own filter
+function copyFilterSheet(onSaved) {
+  const sh = document.createElement("div"); sh.className = "sheet";
+  sh.innerHTML = `<div class="sheet-box">
+    <b>Copy a filter from Instagram</b>
+    <ol class="hint" style="padding-left:18px;margin:8px 0">
+      <li>In Instagram, start a new post with a colourful photo, choose the filter (e.g. Fade) and leave it at full strength.</li>
+      <li>Take a <b>screenshot</b> of that filter screen (the photo must be fully visible). Don't post anything.</li>
+      <li>Choose the original photo and the screenshot below.</li>
+    </ol>
+    <div class="row"><button class="btn small p1">1. Original photo</button><button class="btn small p2">2. Screenshot with filter</button></div>
+    <div class="row" style="gap:8px"><img class="cp1 cpt" alt=""><img class="cp2 cpt" alt=""></div>
+    <input class="inp cname" placeholder="Name, e.g. Fade (Instagram)" maxlength="30">
+    <div class="row"><button class="btn primary learnb" disabled>Learn this filter</button><button class="btn small cancel">Cancel</button></div>
+    <div class="hint cmsg"></div>
+    <canvas class="cprev" style="width:100%;border-radius:12px;display:none;margin-top:8px"></canvas>
+    <div class="row"><button class="btn primary savef" hidden>Save to My filters</button></div>
+    <input type="file" accept="image/*" class="f1" hidden><input type="file" accept="image/*" class="f2" hidden>
+  </div>`;
+  document.body.appendChild(sh);
+  const $ = (q) => sh.querySelector(q); let b1 = null, b2 = null, learned = null;
+  const ready = () => { $(".learnb").disabled = !(b1 && b2); };
+  const pick = (inp, img, set) => { inp.onchange = async () => { const f = inp.files[0]; if (!f) return; img.src = URL.createObjectURL(f); set(await createImageBitmap(f)); ready(); }; };
+  pick($(".f1"), $(".cp1"), (b) => (b1 = b)); pick($(".f2"), $(".cp2"), (b) => (b2 = b));
+  $(".p1").onclick = () => $(".f1").click(); $(".p2").onclick = () => $(".f2").click();
+  $(".cancel").onclick = () => sh.remove();
+  $(".learnb").onclick = async () => {
+    $(".learnb").disabled = true; $(".savef").hidden = true;
+    try {
+      learned = await learnFilter(b1, b2, (t) => ($(".cmsg").textContent = t));
+      const id = "my_" + Date.now().toString(36);
+      learned.pack = { id, N: learned.N, lut: packLut(learned.lut), vignette: learned.vignette, bw: learned.bw };
+      saveMyFilter({ ...learned.pack, name: "preview" });          // temporarily, to draw the preview
+      const base = scaled(b1, 700), after = filtered(base, id, 1), cv = $(".cprev");
+      cv.width = base.width; cv.height = base.height; const g = cv.getContext("2d");
+      g.drawImage(after, 0, 0); g.drawImage(base, 0, 0, base.width / 2, base.height, 0, 0, base.width / 2, base.height);
+      g.fillStyle = "#fff"; g.fillRect(base.width / 2 - 1, 0, 2, base.height); cv.style.display = "block";
+      deleteMyFilter(id);
+      const q = learned.match > 0.75 ? "very good" : learned.match > 0.55 ? "good" : "rough";
+      $(".cmsg").textContent = `Learned ✓ (photo match: ${q}${learned.bw ? ", black & white" : ""}${learned.vignette > 0.03 ? ", dark corners" : ""}). Left = original, right = your copied filter.`;
+      $(".savef").hidden = false;
+    } catch (e) { $(".cmsg").textContent = e.message; }
+    $(".learnb").disabled = false;
+  };
+  $(".savef").onclick = () => {
+    const name = ($(".cname").value || "My filter").trim().slice(0, 30);
+    saveMyFilter({ ...learned.pack, name, created: Date.now() });
+    sh.remove(); onSaved(learned.pack.id);
+  };
 }
 
 function setupPage(kind) {
@@ -316,7 +404,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "15";
+export const APP_VERSION = "16";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 if (!native() && "serviceWorker" in navigator) {
@@ -339,10 +427,13 @@ if (!native() && "serviceWorker" in navigator) {
 ready().then(() => {
   setupPage("images"); setupPage("videos");
   const menu = setupProfileMenu(document.getElementById("profileBtn"));
-  const sch = setupSchedule(document.getElementById("page-schedule"), () => cleaned.slice(), menu);
+  const sch = setupSchedule(document.getElementById("page-schedule"), () => cleaned.slice(), menu, { autoClean, filterName: (k) => filterLabel(getFilter(k)) });
   const com = setupComments(document.getElementById("page-comments"), menu);
   const msg = setupMessages(document.getElementById("page-messages"), menu);
   tabHooks.schedule = sch.show; tabHooks.comments = com.show; tabHooks.messages = msg.show;
   const auto = setupAuto(document.getElementById("page-auto"), menu);
   tabHooks.auto = auto.show;
+  // opened from a notification: go straight to that tab
+  const wantTab = new URLSearchParams(location.search).get("tab");
+  if (wantTab) { const b = document.querySelector(`.tabs button[data-page="${wantTab}"]`); if (b) setTimeout(() => b.click(), 50); }
 }).catch((e) => { document.getElementById("loading").textContent = "Failed to load: " + e.message; });
