@@ -1,6 +1,7 @@
-// Instagram features: profiles (up to 5, top-right menu), Schedule tab, Comments tab.
+// Instagram features: profiles (up to 5, top-right menu), Schedule tab, Comments tab, Messages tab.
 // Talks only to your own helper (Cloudflare), which talks to Instagram. Passwords go only to
 // Instagram's own login page; the app never sees them, and never holds Instagram tokens.
+import { suggest, remember, learn, loadStyle, styleSummary, classify } from "./replies.js";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const LS = { url: "aitr.helperUrl", key: "aitr.appKey", profile: "aitr.profile", captions: "aitr.captions", used: "aitr.usedReplies" };
 const cfg = () => ({ url: (localStorage.getItem(LS.url) || "").replace(/\/+$/, ""), key: localStorage.getItem(LS.key) || "" });
@@ -143,38 +144,6 @@ async function prepare(file) {
   return { blob: await c.convertToBlob({ type: "image/jpeg", quality: 0.95 }), type: "image/jpeg", kind: "image", warn };
 }
 
-// ---------------------------------------------------------------- reply suggestions (varied, never the same twice in a row)
-const POOLS = {
-  praise: ["Thank you so much {n}! 💙", "Aww thanks {n} 🥹", "So glad you like it {n}! ✨", "Means a lot {n} 🙏", "Thank you {n}! Happy you enjoyed it 😊",
-    "You're the best {n} 💫", "Thanks a ton {n}! 🌸", "Appreciate it {n} 🤍", "Yay, thank you {n}! 😄", "Thanks for the love {n} ❤️", "Hehe thank you {n} 🙈", "That made my day {n} ☀️"],
-  question: ["Great question {n}! ", "Good one {n} - ", "Hey {n}! ", "Thanks for asking {n}! "],
-  emoji: ["🥰", "💙✨", "🙏😊", "❤️", "🤍🌸", "😄💫"],
-};
-const SPAM = /(follow (me|back)|free followers|check (my|out my) (profile|bio)|link in (my )?bio|dm (me|us) (for|to)|promo(te|tion)?|crypto|bitcoin|investment|earn \$|whatsapp|telegram|onlyfans|giveaway winner|collab\? dm|sugar ?(daddy|mommy))/i;
-const NEGATIVE = /(fake|ugly|hate|worst|scam|disgusting|stupid|terrible|awful|unfollow|ai generated|this is ai)/i;
-export function classify(text) {
-  const t = (text || "").trim();
-  if (SPAM.test(t) || /https?:\/\//i.test(t)) return "spam";
-  if (NEGATIVE.test(t)) return "careful";
-  if (/\?\s*$|^(where|how|what|which|who|when|why|is|are|can|do|does)\b/i.test(t)) return "question";
-  if (!/[a-z0-9]/i.test(t)) return "emoji";
-  return "praise";
-}
-export function suggest(c, count = 3) {
-  const kind = classify(c.text), n = c.username ? "@" + c.username : "";
-  if (kind === "spam" || kind === "careful") return { kind, list: [] };
-  const used = JSON.parse(localStorage.getItem(LS.used) || "[]");
-  const pool = (kind === "emoji" ? [...POOLS.emoji, ...POOLS.praise] : kind === "question" ? POOLS.question : POOLS.praise).map((s) => s.replace("{n}", n).replace(/\s+([!,.])/g, "$1").trim());
-  const fresh = pool.filter((s) => !used.includes(s)), pick = [];
-  const src = fresh.length >= count ? fresh : pool;
-  while (pick.length < Math.min(count, src.length)) { const s = src[Math.floor(Math.random() * src.length)]; if (!pick.includes(s)) pick.push(s); }
-  return { kind, list: pick };
-}
-function remember(reply) {
-  const used = JSON.parse(localStorage.getItem(LS.used) || "[]"); used.push(reply);
-  localStorage.setItem(LS.used, JSON.stringify(used.slice(-40)));
-}
-
 const whoLine = (menu) => {
   const c = profiles.current();
   const el = document.createElement("div"); el.className = "card who";
@@ -287,10 +256,50 @@ export function setupSchedule(root, getCleaned, menu) {
   return { show: async () => { await profiles.load().catch(() => {}); list(); } };
 }
 
+
+// ---------------------------------------------------------------- learn your reply style (read-only)
+// Reads your posts' comments + your replies (and DM chats, if Instagram allows) and learns from them.
+const timeAgo = (t) => { const m = (Date.now() - new Date(t)) / 6e4; return m < 60 ? `${Math.max(1, Math.round(m))}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
+async function learnFromAccount(progress) {
+  const c = profiles.current(), me = c.username, q = profiles.q(), pairs = [];
+  const posts = (await api("GET", `/api/feed?limit=50&${q}`)).data || [];
+  let n = 0;
+  for (const m of posts) {
+    n++; progress(`Reading your replies... post ${n}/${posts.length}`);
+    if (!m.comments_count) continue;
+    const cs = (await api("GET", `/api/comments?media=${m.id}&limit=100&${q}`)).data || [];
+    for (const x of cs) {
+      if (x.username === me) continue;
+      for (const r of (x.replies?.data || [])) if (r.username === me) pairs.push({ comment: x.text, reply: r.text });
+    }
+  }
+  const style = learn(pairs, me);
+  // DMs: their message -> your next message
+  let dmPairs = [];
+  try {
+    progress("Reading your message replies...");
+    const t = (await api("GET", `/api/dm/threads?limit=25&${q}`)).data || [];
+    for (const th of t.slice(0, 15)) {
+      const full = await api("GET", `/api/dm/thread/${th.id}?${q}`), ms = full.messages || [];
+      for (let i = 1; i < ms.length; i++) if (ms[i].fromMe && !ms[i - 1].fromMe && ms[i].text && ms[i - 1].text) dmPairs.push({ comment: ms[i - 1].text, reply: ms[i].text });
+    }
+    if (dmPairs.length >= 5) learn(dmPairs, "dm:" + me);
+  } catch (e) { /* messages not available - comment style is used for DMs */ }
+  return { style, comments: pairs.length, dms: dmPairs.length };
+}
+function styleCard(root) {
+  const el = root.querySelector(".style-card"), me = profiles.current()?.username;
+  if (!el || !me) return;
+  el.querySelector(".style-sum").textContent = styleSummary(loadStyle(me));
+}
+
 // ---------------------------------------------------------------- Comments tab
 export function setupComments(root, menu) {
   root.innerHTML = `<div class="who-slot"></div>
-  <div class="cbody"><div class="row" style="justify-content:space-between"><b>Recent posts</b><button class="btn small refresh">Refresh</button></div>
+  <div class="cbody">
+  <div class="card style-card"><b>Your reply style</b><div class="hint style-sum" style="margin:4px 0 8px"></div>
+    <button class="btn small learn">Learn my style</button> <span class="hint learn-msg"></span></div>
+  <div class="row" style="justify-content:space-between"><b>Recent posts</b><button class="btn small refresh">Refresh</button></div>
   <div class="feed"></div>
   <div class="cview" hidden>
     <button class="btn small back">← All posts</button>
@@ -311,7 +320,9 @@ export function setupComments(root, menu) {
     $(".who-slot").replaceChildren(whoLine(menu));
     $(".cbody").style.display = c ? "" : "none";
     if (!c) return;
-    $(".cview").hidden = true; $(".feed").hidden = false; $(".cbody > .row").style.display = "";
+    $(".cview").hidden = true; $(".feed").hidden = false; $(".cbody > .row").style.display = ""; $(".style-card").style.display = "";
+    styleCard(root);
+    if (!localStorage.getItem(`aitr.style.${c.username}`) && !learnTried[c.username]) { learnTried[c.username] = 1; $(".learn").click(); }   // learn once automatically
     $(".feed").innerHTML = `<p class="hint">Loading...</p>`;
     try {
       const f = await api("GET", `/api/feed?${profiles.q()}`);
@@ -330,7 +341,7 @@ export function setupComments(root, menu) {
   }
 
   async function open(id) {
-    current = id; $(".feed").hidden = true; $(".cview").hidden = false; $(".cbody > .row").style.display = "none";
+    current = id; $(".feed").hidden = true; $(".cview").hidden = false; $(".cbody > .row").style.display = "none"; $(".style-card").style.display = "none";
     window.scrollTo(0, 0);
     const m = posts.find((x) => x.id === id);
     $(".phead").innerHTML = m ? `<div class="swipe">${pics(m).map((u) => `<img src="${esc(u)}" alt="">`).join("")}</div>
@@ -342,7 +353,7 @@ export function setupComments(root, menu) {
       const all = (await api("GET", `/api/comments?media=${id}&${profiles.q()}`)).data || [];
       const show = $(".unanswered").checked ? all.filter((c) => c.username !== me && !(c.replies?.data || []).some((r) => r.username === me)) : all;
       $(".clist").innerHTML = show.length ? show.map((c) => {
-        const s = suggest(c), tag = { spam: ["Looks like spam", "var(--bad)"], careful: ["Negative - answer yourself", "var(--warn)"], question: ["Question", "var(--accent)"] }[s.kind];
+        const s = suggest(c, me), tag = { spam: ["Looks like spam", "var(--bad)"], careful: ["Negative - answer yourself", "var(--warn)"], question: ["Question - you may want to write your own answer", "var(--accent)"], mention: ["Tags a friend - a reply is optional", "var(--muted)"] }[s.kind];
         return `<div class="card cm" data-id="${c.id}">
           <div class="row" style="justify-content:space-between;margin:0"><b>@${esc(c.username || "someone")}</b><span class="hint">${c.timestamp ? new Date(c.timestamp).toLocaleString() : ""}${c.hidden ? " - hidden" : ""}</span></div>
           <div>${esc(c.text)}</div>${tag ? `<div class="hint" style="color:${tag[1]}">${tag[0]}</div>` : ""}
@@ -364,8 +375,114 @@ export function setupComments(root, menu) {
     } catch (e) { $(".clist").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
   }
   $(".unanswered").onchange = () => current && open(current);
+  const learnTried = {};
+  $(".learn").onclick = async () => {
+    const b = $(".learn"), msg = $(".learn-msg"); b.disabled = true;
+    try { const r = await learnFromAccount((t) => (msg.textContent = t)); msg.textContent = `Done ✓ ${r.comments} comment replies${r.dms ? ` + ${r.dms} message replies` : ""} learned.`; styleCard(root); }
+    catch (e) { msg.textContent = e.message; }
+    b.disabled = false;
+  };
   $(".back").onclick = feed;
   $(".refresh").onclick = feed;
   window.addEventListener("profilechange", () => { if (root.classList.contains("active")) feed(); });
   return { show: async () => { await profiles.load().catch(() => {}); feed(); } };
+}
+
+// ---------------------------------------------------------------- Messages tab (DMs)
+// Reads your Instagram DMs and suggests replies in your style. Sending is OFF in the helper by
+// default ("draft mode"): you tap "Copy & open Instagram" and send it yourself.
+export function setupMessages(root, menu) {
+  root.innerHTML = `<div class="who-slot"></div>
+  <div class="mbody">
+    <div class="mstate"></div>
+    <div class="mlist-wrap">
+      <div class="row" style="justify-content:space-between"><label class="hint"><input type="checkbox" class="waiting" checked> Only chats waiting for my reply</label><button class="btn small refresh">Refresh</button></div>
+      <div class="mlist"></div>
+    </div>
+    <div class="mview" hidden>
+      <button class="btn small back">← All chats</button>
+      <div class="mhead"></div>
+      <div class="bubbles"></div>
+      <div class="mreply"></div>
+    </div>
+  </div>`;
+  const $ = (s) => root.querySelector(s);
+  let threads = [], sendOn = false;
+
+  const left = (until) => { const h = (until - Date.now()) / 36e5; return h <= 0 ? "" : h < 1 ? `${Math.round(h * 60)} min left` : `${Math.floor(h)} h left`; };
+
+  async function list() {
+    const c = profiles.current();
+    $(".who-slot").replaceChildren(whoLine(menu));
+    $(".mbody").style.display = c ? "" : "none";
+    if (!c) return;
+    $(".mview").hidden = true; $(".mlist-wrap").hidden = false;
+    $(".mlist").innerHTML = `<p class="hint">Loading...</p>`; $(".mstate").innerHTML = "";
+    try {
+      const r = await api("GET", `/api/dm/threads?limit=25&${profiles.q()}`);
+      threads = r.data || []; sendOn = !!r.sendEnabled;
+      $(".mstate").innerHTML = sendOn ? "" : `<div class="card draft"><b>Draft mode</b><div class="hint">This app never sends messages by itself right now. Tap a suggestion, then <b>Copy & open Instagram</b> and send it there.</div></div>`;
+      draw();
+    } catch (e) {
+      $(".mlist").innerHTML = "";
+      $(".mstate").innerHTML = `<div class="card"><b>Messages are not connected yet</b><div class="hint selectable" style="margin:6px 0">${esc(e.message)}</div><button class="btn small retry">Try again</button></div>`;
+      $(".retry").onclick = list;
+    }
+  }
+  function draw() {
+    const show = $(".waiting").checked ? threads.filter((t) => t.waiting) : threads;
+    $(".mlist").innerHTML = show.map((t) => {
+      const k = t.last ? classify(t.last.text) : "", lf = t.waiting && t.replyUntil ? left(t.replyUntil) : "";
+      const badge = !t.waiting ? `<span class="mb ok">Replied</span>` : lf ? `<span class="mb wait">${lf}</span>` : `<span class="mb old">Over 24 h</span>`;
+      return `<div class="plist-row thread" data-id="${esc(t.id)}">
+        <div class="mav">${esc((t.user || "?")[0].toUpperCase())}</div>
+        <div class="pinfo"><div style="display:flex;justify-content:space-between;gap:6px"><b>@${esc(t.user)}</b><span class="hint">${t.updated ? timeAgo(t.updated) : ""}</span></div>
+          <div class="cap" style="-webkit-line-clamp:1">${t.last ? (t.last.fromMe ? "You: " : "") + esc(t.last.text || (t.last.attachment ? "📎 attachment" : "")) : ""}</div>
+          <div class="stats">${badge}${k === "spam" ? `<span class="mb bad">Looks like spam</span>` : ""}</div></div>
+        <span class="chev">›</span></div>`;
+    }).join("") || `<p class="hint">${$(".waiting").checked ? "Nothing waiting - all caught up 🎉" : "No chats found."}</p>`;
+    $(".mlist").querySelectorAll(".thread").forEach((d) => (d.onclick = () => open(d.dataset.id)));
+  }
+  async function open(id) {
+    $(".mlist-wrap").hidden = true; $(".mview").hidden = false; window.scrollTo(0, 0);
+    $(".bubbles").innerHTML = `<p class="hint">Loading...</p>`; $(".mreply").innerHTML = ""; $(".mhead").innerHTML = "";
+    try {
+      const t = await api("GET", `/api/dm/thread/${id}?${profiles.q()}`), me = profiles.current().username;
+      $(".mhead").innerHTML = `<div class="row" style="align-items:center;margin:8px 0"><div class="mav">${esc(t.user[0].toUpperCase())}</div><b>@${esc(t.user)}</b></div>`;
+      $(".bubbles").innerHTML = t.messages.map((m) => `<div class="bub ${m.fromMe ? "me" : ""}"><div class="selectable">${esc(m.text || (m.attachment ? "📎 attachment" : ""))}</div><span>${m.at ? timeAgo(m.at) : ""}</span></div>`).join("");
+      const lastTheirs = [...t.messages].reverse().find((m) => !m.fromMe);
+      if (!lastTheirs) return;
+      // DM style if learned, otherwise your comment style - without the @name (it's a private chat)
+      const dmStyle = localStorage.getItem(`aitr.style.dm:${me}`) ? "dm:" + me : me;
+      const s = suggest({ text: lastTheirs.text, username: "" }, dmStyle);
+      const warn = { spam: "Looks like spam - better not to answer.", careful: "Negative message - answer it yourself.", question: "A question - you may want to write your own answer." }[s.kind] || "";
+      const canSend = sendOn && t.canReply;
+      $(".mreply").innerHTML = `<div class="card">
+        ${t.canReply ? `<div class="hint">You can reply for ${left(t.replyUntil)} (Instagram's 24-hour rule).</div>` : `<div class="hint" style="color:var(--warn)">Their last message is over 24 h old - Instagram only lets apps reply within 24 h. You can still answer in the Instagram app.</div>`}
+        ${warn ? `<div class="hint" style="color:var(--warn)">${warn}</div>` : ""}
+        <div class="row">${s.list.map((x) => `<button class="btn small sug">${esc(x)}</button>`).join("")}</div>
+        <textarea class="inp rtext" rows="2" placeholder="Write a reply..."></textarea>
+        <div class="row">${canSend ? `<button class="btn small primary send">Send</button>` : ""}<button class="btn small ${canSend ? "" : "primary"} copy">Copy & open Instagram</button></div>
+        <div class="hint sent-msg"></div></div>`;
+      const box = $(".rtext");
+      root.querySelectorAll(".sug").forEach((b) => (b.onclick = () => { box.value = b.textContent; box.focus(); }));
+      $(".copy").onclick = async () => {
+        const txt = box.value.trim(); if (!txt) return box.focus();
+        try { await navigator.clipboard.writeText(txt); } catch (e) { box.select(); document.execCommand && document.execCommand("copy"); }
+        remember(txt); $(".sent-msg").textContent = "Copied ✓ - paste it in the chat and tap Send in Instagram.";
+        const url = `https://ig.me/m/${encodeURIComponent(t.user)}`;
+        if (native() && window.Capacitor.Plugins.Browser) window.Capacitor.Plugins.Browser.open({ url }).catch(() => {}); else window.open(url, "_blank");
+      };
+      if (canSend) $(".send").onclick = async () => {
+        const txt = box.value.trim(); if (!txt) return box.focus();
+        try { await api("POST", `/api/dm/send?${profiles.q()}`, { recipient: t.userId, text: txt }); remember(txt); $(".sent-msg").textContent = "Sent ✓"; open(id); }
+        catch (e) { $(".sent-msg").textContent = e.message; }
+      };
+    } catch (e) { $(".bubbles").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
+  }
+  $(".waiting").onchange = draw;
+  $(".back").onclick = () => { $(".mview").hidden = true; $(".mlist-wrap").hidden = false; };
+  $(".refresh").onclick = list;
+  window.addEventListener("profilechange", () => { if (root.classList.contains("active")) list(); });
+  return { show: async () => { await profiles.load().catch(() => {}); list(); } };
 }
