@@ -226,6 +226,7 @@ export function setupSchedule(root, getCleaned, menu) {
   $(".sched").onclick = () => submit(false);
   $(".now").onclick = () => submit(true);
 
+  let schedPager = null;
   const LABEL = { scheduled: ["Scheduled", "var(--accent)"], processing: ["Posting...", "var(--warn)"], published: ["Posted ✓", "var(--ok)"], failed: ["Failed", "var(--bad)"], cancelled: ["Cancelled", "var(--muted)"] };
   async function list() {
     const c = profiles.current();
@@ -237,7 +238,10 @@ export function setupSchedule(root, getCleaned, menu) {
       const posts = await api("GET", `/api/posts?${profiles.q()}`);
       const up = posts.filter((p) => p.status === "scheduled" || p.status === "processing").sort((a, b) => a.publishAt - b.publishAt);
       const rest = posts.filter((p) => !up.includes(p)).sort((a, b) => (b.publishedAt || b.publishAt) - (a.publishedAt || a.publishAt));
-      $(".plist").innerHTML = posts.length ? [...up, ...rest].map((p) => {
+      const all = [...up, ...rest];
+      schedPager?.stop(); $(".plist").innerHTML = "";
+      schedPager = pager($(".plist"), async (at) => { const i = at || 0; return { items: all.slice(i, i + 10), next: i + 10 < all.length ? i + 10 : null }; }, (items) => {
+      $(".plist").insertAdjacentHTML("beforeend", items.map((p) => {
         const [l, col] = LABEL[p.status] || [p.status, ""];
         return `<div class="card"><div class="row" style="justify-content:space-between;margin:0"><b>${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])} - ${new Date(p.publishedAt || p.publishAt).toLocaleString()}</b><span style="color:${col}">${l}</span></div>
           <div class="hint">${esc((p.caption || "").slice(0, 120))}</div>
@@ -245,9 +249,11 @@ export function setupSchedule(root, getCleaned, menu) {
           <div class="row">${p.permalink ? `<a class="btn small" href="${esc(p.permalink)}" target="_blank" rel="noopener">Open on Instagram</a>` : ""}
           ${p.status === "scheduled" || p.status === "failed" ? `<button class="btn small pnow" data-id="${p.id}">Post now</button>` : ""}
           ${p.status !== "processing" ? `<button class="btn small pdel" data-id="${p.id}">${p.status === "scheduled" ? "Cancel" : "Remove from list"}</button>` : ""}</div></div>`;
-      }).join("") : `<p class="hint">No posts yet for @${esc(c.username)}.</p>`;
-      $(".plist").querySelectorAll(".pnow").forEach((b) => (b.onclick = async () => { try { await api("POST", `/api/posts/${b.dataset.id}/now`); list(); } catch (e) { alert(e.message); } }));
-      $(".plist").querySelectorAll(".pdel").forEach((b) => (b.onclick = async () => { if (!confirm("Sure?")) return; try { await api("DELETE", `/api/posts/${b.dataset.id}`); list(); } catch (e) { alert(e.message); } }));
+      }).join(""));
+      $(".plist").querySelectorAll(".pnow:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = async () => { try { await api("POST", `/api/posts/${b.dataset.id}/now`); list(); } catch (e) { alert(e.message); } }; });
+      $(".plist").querySelectorAll(".pdel:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = async () => { if (!confirm("Sure?")) return; try { await api("DELETE", `/api/posts/${b.dataset.id}`); list(); } catch (e) { alert(e.message); } }; });
+      return items.length;
+      }, { empty: `No posts yet for @${c.username}.`, more: "Load more posts" });
       api("GET", `/api/status?${profiles.q()}`).then((s) => { $(".quota").textContent = s.publishingLimit ? `Posts used in the last 24 h on @${c.username}: ${s.publishingLimit.quota_usage}/${s.publishingLimit.config?.quota_total ?? "?"}` : ""; }).catch(() => {});
     } catch (e) { $(".plist").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
   }
@@ -257,18 +263,63 @@ export function setupSchedule(root, getCleaned, menu) {
 }
 
 
+// ---------------------------------------------------------------- "load more as you scroll"
+// Lists show 10 items, then load the next 10 when you scroll near the end (or tap "Load more").
+// load(cursor) -> { items, next }   (cursor is null for the first page)
+// add(items)   -> puts them on screen, returns how many were shown (filters may hide some)
+// top: true    -> older items appear ABOVE (chat), loaded when you scroll up
+function pager(list, load, add, { empty = "Nothing here.", top = false, more: label = "Load more" } = {}) {
+  const tail = document.createElement("div"); tail.className = "more";
+  top ? list.before(tail) : list.after(tail);
+  let next = null, first = true, busy = false, done = false, shown = 0, alive = true;
+  const near = () => { if (!tail.offsetParent) return false; const r = tail.getBoundingClientRect(); return r.top < innerHeight + 120 && r.bottom > -120; };
+  const idle = () => { tail.innerHTML = done ? (shown ? "" : `<p class="hint">${esc(typeof empty === "function" ? empty() : empty)}</p>`) : `<button class="btn small more-btn">${esc(label)}</button>`; const b = tail.querySelector(".more-btn"); if (b) b.onclick = go; };
+  async function go() {
+    if (busy || done || !alive) return;
+    busy = true; tail.innerHTML = `<p class="hint">Loading...</p>`;
+    try {
+      const r = await load(first ? null : next);
+      if (!alive) return;
+      const wasFirst = first; first = false; next = r.next ?? null; done = next == null;
+      const h = document.documentElement.scrollHeight;
+      shown += add(r.items || [], wasFirst);
+      if (top && !wasFirst) window.scrollBy(0, document.documentElement.scrollHeight - h);   // keep your place when older messages appear above
+    } catch (e) {
+      busy = false; if (!alive) return;
+      tail.innerHTML = `<p class="hint">${esc(e.message)}</p><button class="btn small more-btn">Try again</button>`; tail.querySelector(".more-btn").onclick = go; return;
+    }
+    busy = false; idle();
+    if (!top && !done && near()) setTimeout(go, 50);        // still at the bottom (or the filter hid everything) -> keep going
+  }
+  const io = new IntersectionObserver((es) => { if (!first && es.some((e) => e.isIntersecting)) go(); }, { rootMargin: "120px" });
+  io.observe(tail);
+  const onScroll = () => { if (!first && !busy && !done && near()) go(); };     // backup for phones where the observer is lazy
+  addEventListener("scroll", onScroll, { passive: true });
+  go();
+  return { stop() { alive = false; io.disconnect(); removeEventListener("scroll", onScroll); tail.remove(); } };
+}
+// every page of a list (used by "Learn my style"); path must already contain "?"
+async function fetchAll(path, cap = 1000) {
+  const out = []; let after = null;
+  do {
+    const r = await api("GET", path + (after ? `&after=${encodeURIComponent(after)}` : ""));
+    out.push(...(r.data || r.messages || [])); after = r.next || null;
+  } while (after && out.length < cap);
+  return out;
+}
+
 // ---------------------------------------------------------------- learn your reply style (read-only)
 // Reads your posts' comments + your replies (and DM chats, if Instagram allows) and learns from them.
 const timeAgo = (t) => { const m = (Date.now() - new Date(t)) / 6e4; return m < 60 ? `${Math.max(1, Math.round(m))}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
 async function learnFromAccount(progress) {
   const c = profiles.current(), me = c.username, q = profiles.q(), pairs = [];
-  const posts = (await api("GET", `/api/feed?limit=50&${q}`)).data || [];
+  progress("Reading your posts...");
+  const posts = await fetchAll(`/api/feed?limit=50&${q}`, 100);
   let n = 0;
   for (const m of posts) {
     n++; progress(`Reading your replies... post ${n}/${posts.length}`);
     if (!m.comments_count) continue;
-    const cs = (await api("GET", `/api/comments?media=${m.id}&limit=100&${q}`)).data || [];
-    for (const x of cs) {
+    for (const x of await fetchAll(`/api/comments?media=${m.id}&limit=50&${q}`, 500)) {
       if (x.username === me) continue;
       for (const r of (x.replies?.data || [])) if (r.username === me) pairs.push({ comment: x.text, reply: r.text });
     }
@@ -278,9 +329,9 @@ async function learnFromAccount(progress) {
   let dmPairs = [];
   try {
     progress("Reading your message replies...");
-    const t = (await api("GET", `/api/dm/threads?limit=25&${q}`)).data || [];
-    for (const th of t.slice(0, 15)) {
-      const full = await api("GET", `/api/dm/thread/${th.id}?${q}`), ms = full.messages || [];
+    const t = await fetchAll(`/api/dm/threads?limit=50&${q}`, 50);
+    for (const th of t) {
+      const ms = (await api("GET", `/api/dm/thread/${th.id}?limit=25&${q}`)).messages || [];
       for (let i = 1; i < ms.length; i++) if (ms[i].fromMe && !ms[i - 1].fromMe && ms[i].text && ms[i - 1].text) dmPairs.push({ comment: ms[i - 1].text, reply: ms[i].text });
     }
     if (dmPairs.length >= 5) learn(dmPairs, "dm:" + me);
@@ -299,8 +350,10 @@ export function setupComments(root, menu) {
   <div class="cbody">
   <div class="card style-card"><b>Your reply style</b><div class="hint style-sum" style="margin:4px 0 8px"></div>
     <button class="btn small learn">Learn my style</button> <span class="hint learn-msg"></span></div>
-  <div class="row" style="justify-content:space-between"><b>Recent posts</b><button class="btn small refresh">Refresh</button></div>
-  <div class="feed"></div>
+  <div class="feed-wrap">
+    <div class="row" style="justify-content:space-between"><b>Recent posts</b><button class="btn small refresh">Refresh</button></div>
+    <div class="feed"></div>
+  </div>
   <div class="cview" hidden>
     <button class="btn small back">← All posts</button>
     <div class="row"><label class="hint"><input type="checkbox" class="unanswered" checked> Only comments I haven't replied to</label></div>
@@ -308,71 +361,81 @@ export function setupComments(root, menu) {
     <div class="clist"></div>
   </div></div>`;
   const $ = (s) => root.querySelector(s);
-  let current = null, posts = [];
+  let current = null, posts = [], feedPager = null, cPager = null, feedScroll = 0;
   // all pictures of a post: carousel -> every item; video -> its cover image
   const pics = (m) => (m.children && m.children.data && m.children.data.length ? m.children.data : [m])
     .map((x) => x.media_type === "VIDEO" ? (x.thumbnail_url || "") : (x.media_url || x.thumbnail_url || "")).filter(Boolean);
   const kindIcon = (m) => m.media_type === "CAROUSEL_ALBUM" ? "▦" : (m.media_type === "VIDEO" || m.media_product_type === "REELS") ? "▶" : "";
   const ago = (t) => { const d = (Date.now() - new Date(t)) / 864e5; return d < 1 ? "today" : d < 2 ? "yesterday" : d < 30 ? `${Math.floor(d)}d ago` : new Date(t).toLocaleDateString(); };
+  const showFeed = (on) => { $(".feed-wrap").hidden = !on; $(".style-card").style.display = on ? "" : "none"; $(".cview").hidden = on; };
 
-  async function feed() {
+  function feed() {
     const c = profiles.current();
     $(".who-slot").replaceChildren(whoLine(menu));
     $(".cbody").style.display = c ? "" : "none";
+    feedPager?.stop(); cPager?.stop(); posts = []; $(".feed").innerHTML = "";
     if (!c) return;
-    $(".cview").hidden = true; $(".feed").hidden = false; $(".cbody > .row").style.display = ""; $(".style-card").style.display = "";
+    showFeed(true);
     styleCard(root);
     if (!localStorage.getItem(`aitr.style.${c.username}`) && !learnTried[c.username]) { learnTried[c.username] = 1; $(".learn").click(); }   // learn once automatically
-    $(".feed").innerHTML = `<p class="hint">Loading...</p>`;
-    try {
-      const f = await api("GET", `/api/feed?${profiles.q()}`);
-      posts = f.data || [];
-      $(".feed").innerHTML = posts.map((m) => {
-        const ps = pics(m), n = ps.length, k = kindIcon(m);
-        return `<div class="plist-row post" data-id="${m.id}">
-          <div class="pthumb"><img src="${esc(ps[0] || "")}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">${n > 1 ? `<span class="badge">1/${n}</span>` : k ? `<span class="badge">${k}</span>` : ""}</div>
-          <div class="pinfo"><div class="cap">${esc(m.caption || "(no caption)")}</div>
-            <div class="stats"><span>♥ ${m.like_count ?? 0}</span><span>💬 ${m.comments_count ?? 0}</span><span>${ago(m.timestamp)}</span></div>
-            ${n > 1 ? `<div class="minis">${ps.slice(0, 5).map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join("")}${n > 5 ? `<span>+${n - 5}</span>` : ""}</div>` : ""}</div>
-          <span class="chev">›</span></div>`;
-      }).join("") || `<p class="hint">No posts found on @${esc(c.username)}.</p>`;
-      $(".feed").querySelectorAll(".post").forEach((d) => (d.onclick = () => open(d.dataset.id)));
-    } catch (e) { $(".feed").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
+    const q = profiles.q();
+    feedPager = pager($(".feed"),
+      async (after) => { const r = await api("GET", `/api/feed?limit=10&${q}${after ? `&after=${encodeURIComponent(after)}` : ""}`); return { items: r.data || [], next: r.next }; },
+      (items) => {
+        posts.push(...items);
+        $(".feed").insertAdjacentHTML("beforeend", items.map((m) => {
+          const ps = pics(m), n = ps.length, k = kindIcon(m);
+          return `<div class="plist-row post" data-id="${m.id}">
+            <div class="pthumb"><img src="${esc(ps[0] || "")}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">${n > 1 ? `<span class="badge">1/${n}</span>` : k ? `<span class="badge">${k}</span>` : ""}</div>
+            <div class="pinfo"><div class="cap">${esc(m.caption || "(no caption)")}</div>
+              <div class="stats"><span>♥ ${m.like_count ?? 0}</span><span>💬 ${m.comments_count ?? 0}</span><span>${ago(m.timestamp)}</span></div>
+              ${n > 1 ? `<div class="minis">${ps.slice(0, 5).map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join("")}${n > 5 ? `<span>+${n - 5}</span>` : ""}</div>` : ""}</div>
+            <span class="chev">›</span></div>`;
+        }).join(""));
+        $(".feed").querySelectorAll(".post:not([data-on])").forEach((d) => { d.dataset.on = 1; d.onclick = () => open(d.dataset.id); });
+        return items.length;
+      }, { empty: `No posts found on @${c.username}.`, more: "Load more posts" });
   }
 
-  async function open(id) {
-    current = id; $(".feed").hidden = true; $(".cview").hidden = false; $(".cbody > .row").style.display = "none"; $(".style-card").style.display = "none";
+  function open(id) {
+    current = id; feedScroll = window.scrollY; showFeed(false);
     window.scrollTo(0, 0);
     const m = posts.find((x) => x.id === id);
     $(".phead").innerHTML = m ? `<div class="swipe">${pics(m).map((u) => `<img src="${esc(u)}" alt="">`).join("")}</div>
       <div class="hint selectable" style="margin:0 2px 10px">${esc((m.caption || "").slice(0, 300))}</div>
       ${m.permalink ? `<a class="btn small" href="${esc(m.permalink)}" target="_blank" rel="noopener">Open on Instagram</a>` : ""}` : "";
-    $(".clist").innerHTML = `<p class="hint">Loading comments...</p>`;
-    const me = profiles.current().username;
-    try {
-      const all = (await api("GET", `/api/comments?media=${id}&${profiles.q()}`)).data || [];
-      const show = $(".unanswered").checked ? all.filter((c) => c.username !== me && !(c.replies?.data || []).some((r) => r.username === me)) : all;
-      $(".clist").innerHTML = show.length ? show.map((c) => {
-        const s = suggest(c, me), tag = { spam: ["Looks like spam", "var(--bad)"], careful: ["Negative - answer yourself", "var(--warn)"], question: ["Question - you may want to write your own answer", "var(--accent)"], mention: ["Tags a friend - a reply is optional", "var(--muted)"] }[s.kind];
-        return `<div class="card cm" data-id="${c.id}">
-          <div class="row" style="justify-content:space-between;margin:0"><b>@${esc(c.username || "someone")}</b><span class="hint">${c.timestamp ? new Date(c.timestamp).toLocaleString() : ""}${c.hidden ? " - hidden" : ""}</span></div>
-          <div>${esc(c.text)}</div>${tag ? `<div class="hint" style="color:${tag[1]}">${tag[0]}</div>` : ""}
-          ${(c.replies?.data || []).map((r) => `<div class="hint" style="margin-left:12px">↳ @${esc(r.username)}: ${esc(r.text)}</div>`).join("")}
-          <div class="row">${s.list.map((t) => `<button class="btn small sug">${esc(t)}</button>`).join("")}</div>
-          <textarea class="inp rtext" rows="2" placeholder="Write a reply..."></textarea>
-          <div class="row"><button class="btn small primary send">Reply</button><button class="btn small hide">${c.hidden ? "Unhide" : "Hide"}</button><button class="btn small del">Delete</button></div></div>`;
-      }).join("") : `<p class="hint">Nothing waiting - all caught up 🎉</p>`;
-      $(".clist").querySelectorAll(".cm").forEach((card) => {
-        const cid = card.dataset.id, c = all.find((x) => x.id === cid), box = card.querySelector(".rtext");
-        card.querySelectorAll(".sug").forEach((b) => (b.onclick = () => { box.value = b.textContent; box.focus(); }));
-        card.querySelector(".send").onclick = async () => {
-          const msg = box.value.trim(); if (!msg) return box.focus();
-          try { await api("POST", `/api/comments/${cid}/reply?${profiles.q()}`, { message: msg }); remember(msg); card.style.opacity = 0.5; card.querySelector(".send").textContent = "Replied ✓"; } catch (e) { alert(e.message); }
-        };
-        card.querySelector(".hide").onclick = async () => { try { await api("POST", `/api/comments/${cid}/hide?${profiles.q()}`, { hide: !c.hidden }); open(current); } catch (e) { alert(e.message); } };
-        card.querySelector(".del").onclick = async () => { if (!confirm("Delete this comment from your post? This can't be undone.")) return; try { await api("DELETE", `/api/comments/${cid}?${profiles.q()}`); card.remove(); } catch (e) { alert(e.message); } };
-      });
-    } catch (e) { $(".clist").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
+    $(".clist").innerHTML = "";
+    cPager?.stop();
+    const me = profiles.current().username, q = profiles.q(), onlyNew = $(".unanswered").checked;
+    cPager = pager($(".clist"),
+      async (after) => { const r = await api("GET", `/api/comments?media=${id}&limit=10&${q}${after ? `&after=${encodeURIComponent(after)}` : ""}`); return { items: r.data || [], next: r.next }; },
+      (all) => {
+        const show = onlyNew ? all.filter((c) => c.username !== me && !(c.replies?.data || []).some((r) => r.username === me)) : all;
+        $(".clist").insertAdjacentHTML("beforeend", show.map((c) => {
+          const s = suggest(c, me), tag = { spam: ["Looks like spam", "var(--bad)"], careful: ["Negative - answer yourself", "var(--warn)"], question: ["Question - you may want to write your own answer", "var(--accent)"], mention: ["Tags a friend - a reply is optional", "var(--muted)"] }[s.kind];
+          return `<div class="card cm" data-id="${c.id}">
+            <div class="row" style="justify-content:space-between;margin:0"><b>@${esc(c.username || "someone")}</b><span class="hint">${c.timestamp ? new Date(c.timestamp).toLocaleString() : ""}${c.hidden ? " - hidden" : ""}</span></div>
+            <div>${esc(c.text)}</div>${tag ? `<div class="hint" style="color:${tag[1]}">${tag[0]}</div>` : ""}
+            ${(c.replies?.data || []).map((r) => `<div class="hint" style="margin-left:12px">↳ @${esc(r.username)}: ${esc(r.text)}</div>`).join("")}
+            <div class="row">${s.list.map((t) => `<button class="btn small sug">${esc(t)}</button>`).join("")}</div>
+            <textarea class="inp rtext" rows="2" placeholder="Write a reply..."></textarea>
+            <div class="row"><button class="btn small primary send">Reply</button><button class="btn small hide">${c.hidden ? "Unhide" : "Hide"}</button><button class="btn small del">Delete</button></div></div>`;
+        }).join(""));
+        $(".clist").querySelectorAll(".cm:not([data-on])").forEach((card) => {
+          card.dataset.on = 1;
+          const cid = card.dataset.id, c = all.find((x) => x.id === cid), box = card.querySelector(".rtext");
+          card.querySelectorAll(".sug").forEach((b) => (b.onclick = () => { box.value = b.textContent; box.focus(); }));
+          card.querySelector(".send").onclick = async () => {
+            const msg = box.value.trim(); if (!msg) return box.focus();
+            try { await api("POST", `/api/comments/${cid}/reply?${profiles.q()}`, { message: msg }); remember(msg); card.style.opacity = 0.5; card.querySelector(".send").textContent = "Replied ✓"; } catch (e) { alert(e.message); }
+          };
+          card.querySelector(".hide").onclick = async () => {
+            try { await api("POST", `/api/comments/${cid}/hide?${profiles.q()}`, { hide: !c.hidden }); c.hidden = !c.hidden; card.querySelector(".hide").textContent = c.hidden ? "Unhide" : "Hide"; } catch (e) { alert(e.message); }
+          };
+          card.querySelector(".del").onclick = async () => { if (!confirm("Delete this comment from your post? This can't be undone.")) return; try { await api("DELETE", `/api/comments/${cid}?${profiles.q()}`); card.remove(); } catch (e) { alert(e.message); } };
+        });
+        return show.length;
+      }, { empty: onlyNew ? "Nothing waiting - all caught up 🎉" : "No comments yet.", more: "Load more comments" });
   }
   $(".unanswered").onchange = () => current && open(current);
   const learnTried = {};
@@ -382,10 +445,11 @@ export function setupComments(root, menu) {
     catch (e) { msg.textContent = e.message; }
     b.disabled = false;
   };
-  $(".back").onclick = feed;
+  // back keeps the posts you already loaded and your place in the list
+  $(".back").onclick = () => { cPager?.stop(); cPager = null; current = null; showFeed(true); window.scrollTo(0, feedScroll); };
   $(".refresh").onclick = feed;
   window.addEventListener("profilechange", () => { if (root.classList.contains("active")) feed(); });
-  return { show: async () => { await profiles.load().catch(() => {}); feed(); } };
+  return { show: async () => { await profiles.load().catch(() => {}); if (!posts.length || !current) feed(); } };
 }
 
 // ---------------------------------------------------------------- Messages tab (DMs)
@@ -407,82 +471,104 @@ export function setupMessages(root, menu) {
     </div>
   </div>`;
   const $ = (s) => root.querySelector(s);
-  let threads = [], sendOn = false;
+  let sendOn = false, listPager = null, chatPager = null, listScroll = 0;
 
   const left = (until) => { const h = (until - Date.now()) / 36e5; return h <= 0 ? "" : h < 1 ? `${Math.round(h * 60)} min left` : `${Math.floor(h)} h left`; };
+  const draftCard = `<div class="card draft"><b>Draft mode</b><div class="hint">This app never sends messages by itself right now. Tap a suggestion, then <b>Copy & open Instagram</b> and send it there.</div></div>`;
 
-  async function list() {
+  function list() {
     const c = profiles.current();
     $(".who-slot").replaceChildren(whoLine(menu));
     $(".mbody").style.display = c ? "" : "none";
+    listPager?.stop(); chatPager?.stop(); $(".mlist").innerHTML = ""; $(".mstate").innerHTML = "";
     if (!c) return;
     $(".mview").hidden = true; $(".mlist-wrap").hidden = false;
-    $(".mlist").innerHTML = `<p class="hint">Loading...</p>`; $(".mstate").innerHTML = "";
-    try {
-      const r = await api("GET", `/api/dm/threads?limit=25&${profiles.q()}`);
-      threads = r.data || []; sendOn = !!r.sendEnabled;
-      $(".mstate").innerHTML = sendOn ? "" : `<div class="card draft"><b>Draft mode</b><div class="hint">This app never sends messages by itself right now. Tap a suggestion, then <b>Copy & open Instagram</b> and send it there.</div></div>`;
-      draw();
-    } catch (e) {
-      $(".mlist").innerHTML = "";
-      $(".mstate").innerHTML = `<div class="card"><b>Messages are not connected yet</b><div class="hint selectable" style="margin:6px 0">${esc(e.message)}</div><button class="btn small retry">Try again</button></div>`;
-      $(".retry").onclick = list;
-    }
+    const q = profiles.q(), onlyWaiting = $(".waiting").checked;
+    let failed = false;
+    listPager = pager($(".mlist"),
+      async (after) => {
+        try {
+          const r = await api("GET", `/api/dm/threads?limit=10&${q}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
+          if (!after) { sendOn = !!r.sendEnabled; $(".mstate").innerHTML = sendOn ? "" : draftCard; }
+          return { items: r.data || [], next: r.next };
+        } catch (e) {
+          if (after) throw e;
+          $(".mstate").innerHTML = `<div class="card"><b>Messages are not connected yet</b><div class="hint selectable" style="margin:6px 0">${esc(e.message)}</div><button class="btn small retry">Try again</button></div>`;
+          $(".retry").onclick = list;
+          failed = true; return { items: [], next: null };
+        }
+      },
+      (items) => {
+        const show = onlyWaiting ? items.filter((t) => t.waiting) : items;
+        $(".mlist").insertAdjacentHTML("beforeend", show.map((t) => {
+          const k = t.last ? classify(t.last.text) : "", lf = t.waiting && t.replyUntil ? left(t.replyUntil) : "";
+          const badge = !t.waiting ? `<span class="mb ok">Replied</span>` : lf ? `<span class="mb wait">${lf}</span>` : `<span class="mb old">Over 24 h</span>`;
+          return `<div class="plist-row thread" data-id="${esc(t.id)}">
+            <div class="mav">${esc((t.user || "?")[0].toUpperCase())}</div>
+            <div class="pinfo"><div style="display:flex;justify-content:space-between;gap:6px"><b>@${esc(t.user)}</b><span class="hint">${t.updated ? timeAgo(t.updated) : ""}</span></div>
+              <div class="cap" style="-webkit-line-clamp:1">${t.last ? (t.last.fromMe ? "You: " : "") + esc(t.last.text || (t.last.attachment ? "📎 attachment" : "")) : ""}</div>
+              <div class="stats">${badge}${k === "spam" ? `<span class="mb bad">Looks like spam</span>` : ""}</div></div>
+            <span class="chev">›</span></div>`;
+        }).join(""));
+        $(".mlist").querySelectorAll(".thread:not([data-on])").forEach((d) => { d.dataset.on = 1; d.onclick = () => open(d.dataset.id); });
+        return show.length;
+      }, { empty: () => (failed ? "" : onlyWaiting ? "Nothing waiting - all caught up 🎉" : "No chats found."), more: "Load more chats" });
   }
-  function draw() {
-    const show = $(".waiting").checked ? threads.filter((t) => t.waiting) : threads;
-    $(".mlist").innerHTML = show.map((t) => {
-      const k = t.last ? classify(t.last.text) : "", lf = t.waiting && t.replyUntil ? left(t.replyUntil) : "";
-      const badge = !t.waiting ? `<span class="mb ok">Replied</span>` : lf ? `<span class="mb wait">${lf}</span>` : `<span class="mb old">Over 24 h</span>`;
-      return `<div class="plist-row thread" data-id="${esc(t.id)}">
-        <div class="mav">${esc((t.user || "?")[0].toUpperCase())}</div>
-        <div class="pinfo"><div style="display:flex;justify-content:space-between;gap:6px"><b>@${esc(t.user)}</b><span class="hint">${t.updated ? timeAgo(t.updated) : ""}</span></div>
-          <div class="cap" style="-webkit-line-clamp:1">${t.last ? (t.last.fromMe ? "You: " : "") + esc(t.last.text || (t.last.attachment ? "📎 attachment" : "")) : ""}</div>
-          <div class="stats">${badge}${k === "spam" ? `<span class="mb bad">Looks like spam</span>` : ""}</div></div>
-        <span class="chev">›</span></div>`;
-    }).join("") || `<p class="hint">${$(".waiting").checked ? "Nothing waiting - all caught up 🎉" : "No chats found."}</p>`;
-    $(".mlist").querySelectorAll(".thread").forEach((d) => (d.onclick = () => open(d.dataset.id)));
+
+  const bubble = (m) => `<div class="bub ${m.fromMe ? "me" : ""}"><div class="selectable">${esc(m.text || (m.attachment ? "📎 attachment" : ""))}</div><span>${m.at ? timeAgo(m.at) : ""}</span></div>`;
+  function open(id) {
+    listScroll = window.scrollY;
+    $(".mlist-wrap").hidden = true; $(".mview").hidden = false;
+    $(".bubbles").innerHTML = ""; $(".mreply").innerHTML = ""; $(".mhead").innerHTML = "";
+    chatPager?.stop();
+    const q = profiles.q(), me = profiles.current().username;
+    // newest 10 messages first (at the bottom); scroll up for older ones
+    chatPager = pager($(".bubbles"),
+      async (after) => {
+        const r = await api("GET", `/api/dm/thread/${id}?limit=10&${q}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
+        if (!after) replyBox(r, me);
+        return { items: r.messages || [], next: r.next };
+      },
+      (msgs, firstPage) => {
+        $(".bubbles").insertAdjacentHTML("afterbegin", msgs.map(bubble).join(""));
+        if (firstPage) setTimeout(() => window.scrollTo(0, document.documentElement.scrollHeight), 0);   // start at the newest message
+        return msgs.length;
+      }, { top: true, empty: "No messages.", more: "Load earlier messages" });
   }
-  async function open(id) {
-    $(".mlist-wrap").hidden = true; $(".mview").hidden = false; window.scrollTo(0, 0);
-    $(".bubbles").innerHTML = `<p class="hint">Loading...</p>`; $(".mreply").innerHTML = ""; $(".mhead").innerHTML = "";
-    try {
-      const t = await api("GET", `/api/dm/thread/${id}?${profiles.q()}`), me = profiles.current().username;
-      $(".mhead").innerHTML = `<div class="row" style="align-items:center;margin:8px 0"><div class="mav">${esc(t.user[0].toUpperCase())}</div><b>@${esc(t.user)}</b></div>`;
-      $(".bubbles").innerHTML = t.messages.map((m) => `<div class="bub ${m.fromMe ? "me" : ""}"><div class="selectable">${esc(m.text || (m.attachment ? "📎 attachment" : ""))}</div><span>${m.at ? timeAgo(m.at) : ""}</span></div>`).join("");
-      const lastTheirs = [...t.messages].reverse().find((m) => !m.fromMe);
-      if (!lastTheirs) return;
-      // DM style if learned, otherwise your comment style - without the @name (it's a private chat)
-      const dmStyle = localStorage.getItem(`aitr.style.dm:${me}`) ? "dm:" + me : me;
-      const s = suggest({ text: lastTheirs.text, username: "" }, dmStyle);
-      const warn = { spam: "Looks like spam - better not to answer.", careful: "Negative message - answer it yourself.", question: "A question - you may want to write your own answer." }[s.kind] || "";
-      const canSend = sendOn && t.canReply;
-      $(".mreply").innerHTML = `<div class="card">
-        ${t.canReply ? `<div class="hint">You can reply for ${left(t.replyUntil)} (Instagram's 24-hour rule).</div>` : `<div class="hint" style="color:var(--warn)">Their last message is over 24 h old - Instagram only lets apps reply within 24 h. You can still answer in the Instagram app.</div>`}
-        ${warn ? `<div class="hint" style="color:var(--warn)">${warn}</div>` : ""}
-        <div class="row">${s.list.map((x) => `<button class="btn small sug">${esc(x)}</button>`).join("")}</div>
-        <textarea class="inp rtext" rows="2" placeholder="Write a reply..."></textarea>
-        <div class="row">${canSend ? `<button class="btn small primary send">Send</button>` : ""}<button class="btn small ${canSend ? "" : "primary"} copy">Copy & open Instagram</button></div>
-        <div class="hint sent-msg"></div></div>`;
-      const box = $(".rtext");
-      root.querySelectorAll(".sug").forEach((b) => (b.onclick = () => { box.value = b.textContent; box.focus(); }));
-      $(".copy").onclick = async () => {
-        const txt = box.value.trim(); if (!txt) return box.focus();
-        try { await navigator.clipboard.writeText(txt); } catch (e) { box.select(); document.execCommand && document.execCommand("copy"); }
-        remember(txt); $(".sent-msg").textContent = "Copied ✓ - paste it in the chat and tap Send in Instagram.";
-        const url = `https://ig.me/m/${encodeURIComponent(t.user)}`;
-        if (native() && window.Capacitor.Plugins.Browser) window.Capacitor.Plugins.Browser.open({ url }).catch(() => {}); else window.open(url, "_blank");
-      };
-      if (canSend) $(".send").onclick = async () => {
-        const txt = box.value.trim(); if (!txt) return box.focus();
-        try { await api("POST", `/api/dm/send?${profiles.q()}`, { recipient: t.userId, text: txt }); remember(txt); $(".sent-msg").textContent = "Sent ✓"; open(id); }
-        catch (e) { $(".sent-msg").textContent = e.message; }
-      };
-    } catch (e) { $(".bubbles").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
+  function replyBox(t, me) {
+    $(".mhead").innerHTML = `<div class="row" style="align-items:center;margin:8px 0"><div class="mav">${esc((t.user || "?")[0].toUpperCase())}</div><b>@${esc(t.user)}</b></div>`;
+    const lastTheirs = [...(t.messages || [])].reverse().find((m) => !m.fromMe);
+    if (!lastTheirs) return;
+    // DM style if learned, otherwise your comment style - without the @name (it's a private chat)
+    const dmStyle = localStorage.getItem(`aitr.style.dm:${me}`) ? "dm:" + me : me;
+    const s = suggest({ text: lastTheirs.text, username: "" }, dmStyle);
+    const warn = { spam: "Looks like spam - better not to answer.", careful: "Negative message - answer it yourself.", question: "A question - you may want to write your own answer." }[s.kind] || "";
+    const canSend = sendOn && t.canReply;
+    $(".mreply").innerHTML = `<div class="card">
+      ${t.canReply ? `<div class="hint">You can reply for ${left(t.replyUntil)} (Instagram's 24-hour rule).</div>` : `<div class="hint" style="color:var(--warn)">Their last message is over 24 h old - Instagram only lets apps reply within 24 h. You can still answer in the Instagram app.</div>`}
+      ${warn ? `<div class="hint" style="color:var(--warn)">${warn}</div>` : ""}
+      <div class="row">${s.list.map((x) => `<button class="btn small sug">${esc(x)}</button>`).join("")}</div>
+      <textarea class="inp rtext" rows="2" placeholder="Write a reply..."></textarea>
+      <div class="row">${canSend ? `<button class="btn small primary send">Send</button>` : ""}<button class="btn small ${canSend ? "" : "primary"} copy">Copy & open Instagram</button></div>
+      <div class="hint sent-msg"></div></div>`;
+    const box = $(".rtext");
+    root.querySelectorAll(".mreply .sug").forEach((b) => (b.onclick = () => { box.value = b.textContent; box.focus(); }));
+    $(".copy").onclick = async () => {
+      const txt = box.value.trim(); if (!txt) return box.focus();
+      try { await navigator.clipboard.writeText(txt); } catch (e) { box.select(); document.execCommand && document.execCommand("copy"); }
+      remember(txt); $(".sent-msg").textContent = "Copied ✓ - paste it in the chat and tap Send in Instagram.";
+      const url = `https://ig.me/m/${encodeURIComponent(t.user)}`;
+      if (native() && window.Capacitor.Plugins.Browser) window.Capacitor.Plugins.Browser.open({ url }).catch(() => {}); else window.open(url, "_blank");
+    };
+    if (canSend) $(".send").onclick = async () => {
+      const txt = box.value.trim(); if (!txt) return box.focus();
+      try { await api("POST", `/api/dm/send?${profiles.q()}`, { recipient: t.userId, text: txt }); remember(txt); $(".sent-msg").textContent = "Sent ✓"; open(t.id); }
+      catch (e) { $(".sent-msg").textContent = e.message; }
+    };
   }
-  $(".waiting").onchange = draw;
-  $(".back").onclick = () => { $(".mview").hidden = true; $(".mlist-wrap").hidden = false; };
+  $(".waiting").onchange = list;
+  $(".back").onclick = () => { chatPager?.stop(); chatPager = null; $(".mview").hidden = true; $(".mlist-wrap").hidden = false; window.scrollTo(0, listScroll); };
   $(".refresh").onclick = list;
   window.addEventListener("profilechange", () => { if (root.classList.contains("active")) list(); });
-  return { show: async () => { await profiles.load().catch(() => {}); list(); } };
+  return { show: async () => { await profiles.load().catch(() => {}); if (!chatPager) list(); } };
 }
