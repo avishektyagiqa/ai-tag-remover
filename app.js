@@ -404,7 +404,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "22";
+export const APP_VERSION = "23";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 if (!native() && "serviceWorker" in navigator) {

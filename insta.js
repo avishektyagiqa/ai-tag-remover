@@ -30,9 +30,17 @@ export const profiles = {
   list: [], max: 5, loginReady: false,
   current() { return this.list.find((p) => p.userId === localStorage.getItem(LS.profile)) || this.list[0] || null; },
   q() { const c = this.current(); if (!c) throw new Error("Add an Instagram profile first (profile button, top right)."); return `profile=${c.userId}`; },
+  error: null,
   async load() {
     if (!cfg().url) { this.list = []; return; }
-    const r = await api("GET", "/api/profiles");
+    let r;
+    try { r = await api("GET", "/api/profiles"); this.error = null; localStorage.setItem("aitr.profilesCache", JSON.stringify(r)); }
+    catch (e) {
+      // helper unreachable or busy: keep showing your saved profiles (they are never deleted by an error)
+      this.error = e.message;
+      try { r = JSON.parse(localStorage.getItem("aitr.profilesCache") || "null"); } catch (x) { r = null; }
+      if (!r) throw e;
+    }
     this.list = r.profiles; this.max = r.max; this.loginReady = r.loginReady;
     if (this.list.length && !this.list.some((p) => p.userId === localStorage.getItem(LS.profile))) localStorage.setItem(LS.profile, this.list[0].userId);
   },
@@ -149,8 +157,10 @@ async function prepare(file) {
 const whoLine = (menu) => {
   const c = profiles.current();
   const el = document.createElement("div"); el.className = "card who";
-  el.innerHTML = c ? `<div style="display:flex;align-items:center;gap:10px">${avatar(c, 34)}<div style="flex:1">Working on <b>@${esc(c.username)}</b></div><button class="btn small sw">Switch</button></div>`
-    : `<div>No Instagram profile yet.</div><button class="btn primary sw" style="width:100%;margin-top:8px">+ Add profile</button>`;
+  el.innerHTML = (c ? `<div style="display:flex;align-items:center;gap:10px">${avatar(c, 34)}<div style="flex:1">Working on <b>@${esc(c.username)}</b></div><button class="btn small sw">Switch</button></div>`
+    : profiles.error ? `<div>Can't reach your helper right now.</div>` : `<div>No Instagram profile yet.</div><button class="btn primary sw" style="width:100%;margin-top:8px">+ Add profile</button>`)
+    + (profiles.error ? `<div class="hint" style="color:var(--warn);margin-top:6px">⚠ Helper problem: ${esc(profiles.error)} - your profile is still saved; try again in a few minutes.</div>` : "");
+  if (!el.querySelector(".sw")) return el;
   el.querySelector(".sw").onclick = () => menu.open();
   return el;
 };
