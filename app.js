@@ -277,7 +277,7 @@ function setupPage(kind) {
     const url = URL.createObjectURL(file);
     card.innerHTML = `<div class="stage">${kind === "images" ? `<img src="${url}">` : `<video src="${url}" muted playsinline preload="metadata"></video>`}<canvas></canvas></div>
       <div class="name"></div><div class="info hint">Checking...</div><div class="logo"></div>
-      <div class="row"><button class="btn small corner">+ Bottom-right box</button><button class="btn small clr">Clear boxes</button><button class="btn small rm">Remove</button>${kind === "videos" ? '<button class="btn small play">Play video</button>' : ""}</div>
+      <div class="row"><button class="btn small markb">✏️ Mark a logo</button><button class="btn small corner">+ Bottom-right box</button><button class="btn small clr">Clear boxes</button><button class="btn small rm">Remove</button>${kind === "videos" ? '<button class="btn small play">Play video</button>' : ""}</div>
       <ul class="meta hint"></ul>`;
     card.querySelector(".name").textContent = file.name;
     $(".cards").appendChild(card);
@@ -295,10 +295,14 @@ function setupPage(kind) {
     el.addEventListener(kind === "images" ? "load" : "loadeddata", () => redraw());
     const pt = (e) => { const r = cv.getBoundingClientRect(), [nw, nh] = it.size || it.natural(), s = nw / r.width; return [Math.min(nw, Math.max(0, (e.clientX - r.left) * s)), Math.min(nh, Math.max(0, (e.clientY - r.top) * s))]; };
     const box = (a, b) => ({ x: Math.round(Math.min(a[0], b[0])), y: Math.round(Math.min(a[1], b[1])), w: Math.round(Math.abs(a[0] - b[0])), h: Math.round(Math.abs(a[1] - b[1])) });
-    let start = null;
-    cv.onpointerdown = (e) => { start = pt(e); cv.setPointerCapture(e.pointerId); };
+    // Drawing a box: with a finger only after tapping "Mark a logo" (otherwise the thumb scrolls the page); a mouse can always draw
+    let start = null; const stage = card.querySelector(".stage"), markb = card.querySelector(".markb");
+    const setDraw = (on) => { stage.classList.toggle("drawing", on); markb.classList.toggle("primary", on); markb.textContent = on ? "Drag on the photo… (tap to cancel)" : "✏️ Mark a logo"; };
+    markb.onclick = () => setDraw(!stage.classList.contains("drawing"));
+    cv.onpointerdown = (e) => { if (e.pointerType !== "mouse" && !stage.classList.contains("drawing")) return; start = pt(e); cv.setPointerCapture(e.pointerId); };
     cv.onpointermove = (e) => { if (start) redraw(box(start, pt(e))); };
-    cv.onpointerup = (e) => { if (!start) return; const b = box(start, pt(e)); start = null; if (b.w > 6 && b.h > 6) it.boxes.push(b); redraw(); };
+    const endDraw = (e) => { if (!start) return; const b = box(start, pt(e)); start = null; if (b.w > 6 && b.h > 6) { it.boxes.push(b); setDraw(false); } redraw(); };
+    cv.onpointerup = endDraw; cv.onpointercancel = () => { start = null; redraw(); };
     card.querySelector(".clr").onclick = () => { it.boxes = []; it.logo.textContent = ""; redraw(); };
     card.querySelector(".corner").onclick = () => { const [nw, nh] = it.size || it.natural(); if (!nw) return; const w = Math.round(nw * 0.18), h = Math.max(40, Math.round(nh * 0.08)); it.boxes.push({ x: nw - w, y: nh - h, w, h }); redraw(); };
     card.querySelector(".rm").onclick = () => { items = items.filter((x) => x !== it); card.remove(); refresh(); };
@@ -418,7 +422,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "25";
+export const APP_VERSION = "26";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 if (!native() && "serviceWorker" in navigator) {
