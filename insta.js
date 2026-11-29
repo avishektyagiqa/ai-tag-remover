@@ -156,7 +156,6 @@ const whoLine = (menu) => {
 // ---------------------------------------------------------------- Schedule tab
 export function setupSchedule(root, getCleaned, menu, tools = {}) {
   root.innerHTML = `<div class="who-slot"></div><div class="sched-body">
-  <div class="card report"><div style="display:flex;justify-content:space-between;align-items:center"><b>📊 This week</b><button class="btn small rref">Refresh</button></div><div class="rbody hint">Loading...</div></div>
   <div class="card aplan">
     <b>⚡ Auto-plan my week</b>
     <div class="hint" style="margin:4px 0 8px">Pick photos/videos once. The app removes hidden tags & logos, applies your filter, adds a caption from your saved captions, and schedules them at your best times.</div>
@@ -184,6 +183,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     <textarea class="inp caption" rows="5" placeholder="Caption... #hashtags"></textarea>
     <div class="hint ccount"></div>
     <div class="row"><select class="inp saved"><option value="">Saved captions & hashtag sets...</option></select><button class="btn small save-cap">Save this caption</button></div>
+    <textarea class="inp alttext" rows="2" maxlength="1000" placeholder="Alt text (optional) - describe the photo for people who can't see it"></textarea>
     <textarea class="inp fcomment" rows="2" placeholder="First comment (optional) - e.g. your hashtags, posted right after"></textarea>
     <div class="row"><button class="btn small mvtags">Move #hashtags to first comment</button><label class="hint" style="display:flex;align-items:center;gap:8px">Also share as a Story <input type="checkbox" class="alsostory"></label></div>
     <label class="hint">When</label><input class="inp when" type="datetime-local">
@@ -237,12 +237,14 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
       const media = [];
       for (let i = 0; i < picked.length; i++) { st(`Uploading ${i + 1}/${picked.length}...`); media.push(await api("POST", "/api/media", undefined, { blob: picked[i].blob, type: picked[i].type })); }
       st("Scheduling...");
-      await api("POST", "/api/posts", { profile: pq.split("=")[1], type, media, caption, publishAt: now ? undefined : when.toISOString(), firstComment: $(".fcomment").value, alsoStory: $(".alsostory").checked });
+      await api("POST", "/api/posts", { profile: pq.split("=")[1], type, media, caption, publishAt: now ? undefined : when.toISOString(), firstComment: $(".fcomment").value, alsoStory: $(".alsostory").checked, altText: ["image", "carousel"].includes(type) ? $(".alttext").value : "" });
       st(now ? `Sent - it will appear on @${who.username} within a few minutes.` : `Scheduled for ${when.toLocaleString()} on @${who.username}.`);
-      picked = []; drawPicked(); $(".caption").value = ""; $(".fcomment").value = ""; $(".alsostory").checked = false; count(); list();
+      picked = []; drawPicked(); $(".caption").value = ""; $(".fcomment").value = ""; $(".alttext").value = ""; $(".alsostory").checked = false; count(); list();
     } catch (e) { st("Error: " + e.message); }
     $(".sched").disabled = $(".now").disabled = false;
   }
+  const altShow = () => { $(".alttext").hidden = !["image", "carousel"].includes($(".ptype").value); };   // Instagram: alt text for photos only
+  $(".ptype").addEventListener("change", altShow); altShow();
   $(".sched").onclick = () => submit(false);
   $(".now").onclick = () => submit(true);
   const splitTags = (text) => { const tags = text.match(/#[^\s#]+/g) || []; return { text: text.replace(/(^|\s)#[^\s#]+/g, "").replace(/[ \t]+\n/g, "\n").trim(), tags: tags.join(" ") }; };
@@ -263,7 +265,6 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
         <div class="hint">${r.botHidden ? `${r.botHidden} AI comment${r.botHidden > 1 ? "s" : ""} hidden · ` : ""}${r.needsOk ? `<b>${r.needsOk}</b> comment${r.needsOk > 1 ? "s" : ""} need your OK (Auto tab)` : "Nothing waiting for your OK"}</div>`;
     } catch (e) { box.textContent = e.message; }
   }
-  $(".rref").onclick = loadReport;
 
   // ---------------------------------------------------------------- hands-off posting pipeline
   let apFiles = [], plan = [];
@@ -321,12 +322,14 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
           <div class="hint">${p.type === "reel" ? "Reel" : "Photo post"}${p.story ? " + Story" : ""}${p.prep.warn ? ` · <span style="color:var(--warn)">${esc(p.prep.warn)}</span>` : ""}</div>
           <textarea class="inp apc" rows="2" placeholder="Caption">${esc(p.caption)}</textarea>
           <textarea class="inp apf" rows="1" placeholder="First comment (hashtags)">${esc(p.first)}</textarea>
+          ${p.type === "image" ? `<textarea class="inp apa" rows="1" maxlength="1000" placeholder="Alt text (optional)">${esc(p.alt || "")}</textarea>` : ""}
         </div></div>`).join("");
     $(".ap-list").querySelectorAll(".aprow").forEach((row) => {
       const p = plan[+row.dataset.i];
       row.querySelector(".apw").onchange = (e) => (p.when = new Date(e.target.value));
       row.querySelector(".apc").oninput = (e) => (p.caption = e.target.value);
       row.querySelector(".apf").oninput = (e) => (p.first = e.target.value);
+      if (row.querySelector(".apa")) row.querySelector(".apa").oninput = (e) => (p.alt = e.target.value);
       row.querySelector(".apx").onclick = () => { plan.splice(+row.dataset.i, 1); drawPlan(); $(".ap-go").hidden = !plan.length; };
     });
     $(".ap-go").textContent = `Schedule all ${plan.length}`;
@@ -340,7 +343,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
       for (let i = 0; i < plan.length; i++) {
         const p = plan[i]; apSt(`Uploading ${i + 1}/${plan.length}...`);
         const m = await api("POST", "/api/media", undefined, { blob: p.prep.blob, type: p.prep.type });
-        await api("POST", "/api/posts", { profile: pq.split("=")[1], type: p.type, media: [m], caption: p.caption, firstComment: p.first, alsoStory: p.story, publishAt: p.when.toISOString() });
+        await api("POST", "/api/posts", { profile: pq.split("=")[1], type: p.type, media: [m], caption: p.caption, firstComment: p.first, alsoStory: p.story, altText: p.type === "image" ? p.alt || "" : "", publishAt: p.when.toISOString() });
       }
       apSt(`Scheduled ${plan.length} ✓ - see the list below.`); plan = []; apFiles = []; drawPlan(); apInfo(); $(".ap-go").hidden = true; list();
     } catch (e) { apSt("Error: " + e.message + " (the ones before it are scheduled)"); list(); }
@@ -355,7 +358,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     $(".sched-body").style.display = c ? "" : "none";
     if (!c) return;
     $(".ptitle").textContent = `Posts on @${c.username}`;
-    loadReport(); apInfo();
+    apInfo();
     try {
       const posts = await api("GET", `/api/posts?${profiles.q()}`);
       const up = posts.filter((p) => p.status === "scheduled" || p.status === "processing").sort((a, b) => a.publishAt - b.publishAt);
@@ -761,7 +764,7 @@ export function setupAuto(root, menu) {
             <div class="hint">${on ? (st.paused ? "Back tomorrow at 9:00." : `Checks every hour, ${s.startHour}:00-${s.endHour}:00 (India time). Next check: ${st.nextCheck || "-"}`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
           <input type="checkbox" class="ena" ${on ? "checked" : ""}>
         </div>
-        <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Per hour: ${s.perRun}</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span></div>
+        <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Pace: <select class="gap"><option value="1">1 reply / min</option><option value="2">1 reply / 2 min</option><option value="3">1 reply / 3 min</option><option value="5">1 reply / 5 min</option></select></span><span>Max ${s.perRun}/hour</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span></div>
         <div class="hint">Style: learned from ${st.style.learnedFrom} of your replies${st.style.learnedAt ? ` (${when(st.style.learnedAt)})` : ""}, ${st.style.approvedRules} of your own answers. Re-learns every Monday 8:00.</div>
         ${st.lastError ? `<div class="hint" style="color:var(--bad)">Last problem: ${esc(st.lastError.message)}</div>` : ""}
         <div class="row"><button class="btn small check">Check now</button><button class="btn small train">Learn my style now</button>${on ? `<button class="btn small pause">${st.paused ? "Resume today" : "Pause today"}</button>` : ""}</div>
@@ -784,6 +787,8 @@ export function setupAuto(root, menu) {
         try { let r; do { r = await api("POST", `/api/auto/train?${profiles.q()}`); } while (!r.done); m.textContent = `Learned from ${r.learnedFrom} of your replies ✓`; status(); }
         catch (x) { m.textContent = x.message; }
       };
+      $(".gap").value = String(s.gapMin || 2);
+      $(".gap").onchange = async (e) => { try { await api("POST", `/api/auto/settings?${profiles.q()}`, { gapMin: +e.target.value, perRun: Math.max(s.perRun, Math.floor(60 / +e.target.value)) }); } catch (x) { alert(x.message); } status(); };
       if ($(".non")) $(".non").onclick = async () => { try { await pushOn(); status(); } catch (x) { alert(x.message); } };
       if ($(".ntest")) $(".ntest").onclick = async () => { try { const r = await api("POST", "/api/push/test"); if (!r.sent) alert("Sent, but no phone confirmed it. If nothing arrives, turn notifications off and on again."); } catch (x) { alert(x.message); } };
       if ($(".noff")) $(".noff").onclick = async () => { await pushOff().catch(() => {}); status(); };
@@ -850,4 +855,120 @@ export function setupAuto(root, menu) {
   }));
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) { status(); load(); } });
   return { show: async () => { await profiles.load().catch(() => {}); await status(); load(); } };
+}
+
+// ---------------------------------------------------------------- Dashboard tab
+// One place for how the account is doing: followers, this week, top posts, the bot, best times, what's next.
+// Charts: single series in one validated hue (#7484fa on the dark card), thin marks, tap/hover for values.
+const CH = "#7484fa";
+function chartTip(wrap, pts) {           // pts: [{x, label}] in svg viewBox units; shows the nearest one
+  const svg = wrap.querySelector("svg"), tip = wrap.querySelector(".ctip");
+  const show = (e) => {
+    const r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, x = ((e.clientX - r.left) / r.width) * vb.width;
+    let best = pts[0]; for (const p of pts) if (Math.abs(p.x - x) < Math.abs(best.x - x)) best = p;
+    tip.textContent = best.label; tip.hidden = false;
+    tip.style.left = Math.min(r.width - tip.offsetWidth, Math.max(0, (best.x / vb.width) * r.width - tip.offsetWidth / 2)) + "px";
+  };
+  svg.onpointermove = show; svg.onpointerdown = show; svg.onpointerleave = () => (tip.hidden = true);
+}
+function barsSvg(vals, labels, fmt = (v) => v, tickEvery = 1) {
+  const W = 320, Hh = 120, pad = 18, n = vals.length, slot = (W - 8) / n, bw = Math.min(24, slot - 2), max = Math.max(1, ...vals);
+  const y = (v) => Hh - pad - ((Hh - pad - 14) * v) / max, mi = vals.indexOf(Math.max(...vals));
+  let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img"><line x1="4" x2="${W - 4}" y1="${Hh - pad}" y2="${Hh - pad}" class="axis"/>`;
+  const pts = [];
+  vals.forEach((v, i) => {
+    const cx = 4 + slot * i + slot / 2, x = cx - bw / 2, top = y(v), h = Hh - pad - top;
+    if (h > 0.5) { const r = Math.min(4, h); s += `<path d="M${x},${Hh - pad} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${Hh - pad} Z" fill="${CH}"/>`; }
+    if (i % tickEvery === 0) s += `<text x="${cx}" y="${Hh - 4}" class="tick" text-anchor="middle">${esc(labels[i])}</text>`;
+    if (i === mi && v > 0) s += `<text x="${cx}" y="${top - 4}" class="val" text-anchor="middle">${esc(fmt(v))}</text>`;
+    pts.push({ x: cx, label: `${labels[i]}: ${fmt(v)}` });
+  });
+  return { svg: s + `</svg>`, pts };
+}
+function lineSvg(points, fmt = (v) => v) {   // points: [[label, value]]
+  const W = 320, Hh = 130, pad = 18, vals = points.map((p) => p[1]), lo = Math.min(...vals), hi = Math.max(...vals), span = Math.max(1, hi - lo);
+  const x = (i) => 8 + ((W - 56) * i) / Math.max(1, points.length - 1), y = (v) => 12 + (Hh - pad - 24) * (1 - (v - lo) / span);
+  const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ");
+  const last = points.length - 1;
+  let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img"><line x1="4" x2="${W - 4}" y1="${Hh - pad}" y2="${Hh - pad}" class="axis"/>`;
+  s += `<path d="${d} L${x(last)},${Hh - pad} L${x(0)},${Hh - pad} Z" fill="${CH}" opacity=".1"/>`;
+  s += `<path d="${d}" fill="none" stroke="${CH}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  s += `<circle cx="${x(last)}" cy="${y(points[last][1])}" r="4.5" fill="${CH}" stroke="var(--panel)" stroke-width="2"/>`;
+  s += `<text x="${x(last) + 8}" y="${y(points[last][1]) + 4}" class="val">${esc(fmt(points[last][1]))}</text>`;
+  s += `<text x="${x(0)}" y="${Hh - 4}" class="tick">${esc(points[0][0])}</text><text x="${x(last)}" y="${Hh - 4}" class="tick" text-anchor="end">${esc(points[last][0])}</text>`;
+  return { svg: s + `</svg>`, pts: points.map((p, i) => ({ x: x(i), label: `${p[0]}: ${fmt(p[1])}` })) };
+}
+const chartBox = (title, sub, c) => `<div class="cwrap"><div class="ctitle">${title}</div>${sub ? `<div class="hint">${sub}</div>` : ""}<div class="cplot">${c.svg}<div class="ctip" hidden></div></div></div>`;
+
+export function setupDashboard(root, menu, go = () => {}) {
+  root.innerHTML = `<div class="who-slot"></div><div class="dbody">
+    <div class="row" style="justify-content:space-between;margin-top:0"><b class="dtitle">This week</b><button class="btn small dref">Refresh</button></div>
+    <div class="dtiles"></div>
+    <div class="card dfoll"></div>
+    <div class="card dtop"></div>
+    <div class="card dbot"></div>
+    <div class="card dtimes"></div>
+    <div class="card dnext"></div>
+  </div>`;
+  const $ = (s) => root.querySelector(s), n = (v) => (v == null ? "–" : Number(v).toLocaleString());
+  const tile = (v, label, cls = "", tap = "") => `<div class="dtile ${cls}" ${tap ? `data-go="${tap}"` : ""}><b>${v}</b><span>${label}</span></div>`;
+  const signed = (v) => (v == null ? "–" : (v > 0 ? "+" : "") + v);
+  const md = (d) => { const [, m, dd] = d.split("-"); return `${+dd} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m - 1]}`; };
+
+  async function load() {
+    const c = profiles.current();
+    $(".who-slot").replaceChildren(whoLine(menu));
+    $(".dbody").style.display = c ? "" : "none";
+    if (!c) return;
+    const q = profiles.q();
+    $(".dtiles").innerHTML = `<p class="hint">Loading...</p>`;
+    const [rep, bt, posts, stat, dms] = await Promise.all([
+      api("GET", `/api/report?${q}`).catch((e) => ({ error: e.message })),
+      api("GET", `/api/best-times?${q}`).catch(() => null),
+      api("GET", `/api/posts?${q}`).catch(() => []),
+      api("GET", `/api/status?${q}`).catch(() => null),
+      api("GET", `/api/dm/threads?limit=25&${q}`).catch(() => null),
+    ]);
+    if (rep.error) { $(".dtiles").innerHTML = `<p class="hint">${esc(rep.error)}</p>`; return; }
+    // ---- headline tiles
+    $(".dtiles").innerHTML = [
+      tile(n(rep.followers), "followers"),
+      tile(signed(rep.gained), rep.gained == null ? "gained (counting started)" : "gained this week", rep.gained > 0 ? "up" : rep.gained < 0 ? "down" : ""),
+      tile(signed(rep.gained30), rep.gained30 == null ? "gained 30 days" : "gained 30 days", rep.gained30 > 0 ? "up" : rep.gained30 < 0 ? "down" : ""),
+      tile(rep.posts, "posts"), tile(n(rep.likes), "likes"), tile(n(rep.comments), "comments"),
+      tile(n(rep.avgLikes), "likes per post"), tile(rep.engagement == null ? "–" : rep.engagement + "%", "engagement"),
+      tile(rep.needsOk, "need your OK", rep.needsOk ? "warn" : "", "comments"),
+    ].join("");
+    // ---- followers trend
+    const hist = (rep.history || []).filter((h) => h[1] != null);
+    if (hist.length >= 2) {
+      const ch = lineSvg(hist.map(([d, v]) => [md(d), v]), n);
+      $(".dfoll").innerHTML = chartBox("Followers", `Last ${hist.length} days`, ch); chartTip($(".dfoll .cwrap"), ch.pts);
+    } else $(".dfoll").innerHTML = `<div class="ctitle">Followers</div><div class="hint">The follower chart fills in day by day - the helper counts your followers once a day (started ${rep.history && rep.history[0] ? md(rep.history[0][0]) : "today"}).</div>`;
+    // ---- top posts (30 days)
+    $(".dtop").innerHTML = `<div class="ctitle">Top posts · last 30 days</div>` + ((rep.top || []).length ? rep.top.map((p, i) => `<a class="rbest" href="${esc(p.permalink)}" target="_blank" rel="noopener"><span class="rank">${i + 1}</span><img src="${esc(p.thumb)}" alt="" onerror="this.style.visibility='hidden'"><div style="min-width:0"><div class="hint">♥ ${n(p.likes)} · 💬 ${n(p.comments)}</div><div class="hint cap">${esc(p.caption || "(no caption)")}</div></div></a>`).join("") : `<div class="hint">No posts in the last 30 days.</div>`);
+    // ---- the bot
+    const daily = rep.daily || [], bars = barsSvg(daily.map((d) => d.replies), daily.map((d) => md(d.date).split(" ")[0]), (v) => `${v} repl${v === 1 ? "y" : "ies"}`);
+    $(".dbot").innerHTML = `<div class="ctitle">Auto-reply</div>
+      <div class="dtiles small">${tile(rep.today, "today")}${tile(rep.botReplies, "this week")}${tile(rep.planned, "planned")}${tile(rep.botHidden, "AI hidden")}</div>
+      ${daily.some((d) => d.replies) ? chartBox("Replies per day", "Last 7 days", bars) : `<div class="hint" style="margin-top:6px">No auto-replies in the last 7 days yet - the chart fills in as the bot replies.</div>`}`;
+    if (daily.some((d) => d.replies)) chartTip($(".dbot .cwrap"), bars.pts);
+    // ---- best times
+    if (bt && bt.ranked) {
+      const hours = Array.from({ length: 16 }, (_, i) => i + 8), score = Object.fromEntries(bt.ranked.map((r) => [r.hour, r.score]));
+      const tb = barsSvg(hours.map((h) => Math.round(score[h] || 0)), hours.map((h) => String(h)), () => "best", 3);
+      $(".dtimes").innerHTML = chartBox("Best times to post", `India time · your best: ${bt.hours.map((h) => h + ":00").join(", ")} · from ${bt.basedOn} posts`, tb);
+      chartTip($(".dtimes .cwrap"), tb.pts.map((p, i) => ({ ...p, label: `${hours[i]}:00 - ${score[hours[i]] ? (bt.hours.includes(hours[i]) ? "one of your best" : "ok") : "few posts"}` })));
+    } else $(".dtimes").innerHTML = `<div class="ctitle">Best times to post</div><div class="hint">Not available right now.</div>`;
+    // ---- what's next
+    const up = posts.filter((p) => p.status === "scheduled").sort((a, b) => a.publishAt - b.publishAt), failed = posts.filter((p) => p.status === "failed").length;
+    const waiting = dms && dms.data ? dms.data.filter((t) => t.waiting).length : null, quota = stat && stat.publishingLimit;
+    $(".dnext").innerHTML = `<div class="ctitle">Coming up</div>
+      ${up.slice(0, 3).map((p) => `<div class="drow"><b>${new Date(p.publishAt).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</b><span class="hint">${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])} · ${esc((p.caption || "").slice(0, 40))}</span></div>`).join("") || `<div class="hint">Nothing scheduled.</div>`}
+      <div class="dtiles small" style="margin-top:8px">${tile(up.length, "scheduled", "", "schedule")}${tile(failed, "failed", failed ? "down" : "", "schedule")}${tile(waiting == null ? "–" : waiting, "DMs waiting", waiting ? "warn" : "", "messages")}${tile(quota ? `${quota.quota_usage}/${quota.config?.quota_total ?? 100}` : "–", "posts used (24 h)")}</div>`;
+    root.querySelectorAll("[data-go]").forEach((el) => (el.onclick = () => go(el.dataset.go)));
+  }
+  $(".dref").onclick = load;
+  window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) load(); });
+  return { show: async () => { await profiles.load().catch(() => {}); load(); } };
 }

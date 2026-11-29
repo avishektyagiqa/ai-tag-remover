@@ -5,7 +5,7 @@ import { analyzeVideo, cleanVideo, videoMetadata } from "./video.js";
 import { loadBrand, drawTag } from "./tag.js";
 import { FILTERS, applyFilter, filterById, saveMyFilter, deleteMyFilter } from "./filters.js";
 import { learnFilter, packLut } from "./learnfilter.js";
-import { setupSchedule, setupComments, setupMessages, setupAuto, setupProfileMenu } from "./insta.js";
+import { setupSchedule, setupComments, setupMessages, setupAuto, setupDashboard, setupProfileMenu } from "./insta.js";
 
 const cleaned = [];          // cleaned files from this session -> "From cleaned results" in the Schedule tab
 const tabHooks = {};
@@ -404,7 +404,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "17";
+export const APP_VERSION = "18";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 if (!native() && "serviceWorker" in navigator) {
@@ -431,6 +431,9 @@ ready().then(() => {
   const com = setupComments(document.getElementById("comments-part"), menu);
   const msg = setupMessages(document.getElementById("page-messages"), menu);
   const auto = setupAuto(document.getElementById("auto-part"), menu);
+  const goTab = (t) => { const b = document.querySelector(`.tabs button[data-page="${t}"]`); if (b) b.click(); };
+  const dash = setupDashboard(document.getElementById("page-dash"), menu, goTab);
+  tabHooks.dash = dash.show;
   // Comments tab: your comments first, the auto-reply section below
   tabHooks.schedule = sch.show; tabHooks.comments = () => { com.show(); auto.show(); }; tabHooks.messages = msg.show;
   // opened from a notification: go straight to that tab
