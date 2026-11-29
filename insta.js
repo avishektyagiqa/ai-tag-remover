@@ -295,30 +295,47 @@ export function setupComments(root, menu) {
   <div class="cview" hidden>
     <button class="btn small back">← All posts</button>
     <div class="row"><label class="hint"><input type="checkbox" class="unanswered" checked> Only comments I haven't replied to</label></div>
+    <div class="phead"></div>
     <div class="clist"></div>
   </div></div>`;
   const $ = (s) => root.querySelector(s);
-  let current = null;
+  let current = null, posts = [];
+  // all pictures of a post: carousel -> every item; video -> its cover image
+  const pics = (m) => (m.children && m.children.data && m.children.data.length ? m.children.data : [m])
+    .map((x) => x.media_type === "VIDEO" ? (x.thumbnail_url || "") : (x.media_url || x.thumbnail_url || "")).filter(Boolean);
+  const kindIcon = (m) => m.media_type === "CAROUSEL_ALBUM" ? "▦" : (m.media_type === "VIDEO" || m.media_product_type === "REELS") ? "▶" : "";
+  const ago = (t) => { const d = (Date.now() - new Date(t)) / 864e5; return d < 1 ? "today" : d < 2 ? "yesterday" : d < 30 ? `${Math.floor(d)}d ago` : new Date(t).toLocaleDateString(); };
 
   async function feed() {
     const c = profiles.current();
     $(".who-slot").replaceChildren(whoLine(menu));
     $(".cbody").style.display = c ? "" : "none";
     if (!c) return;
-    $(".cview").hidden = true; $(".feed").hidden = false;
+    $(".cview").hidden = true; $(".feed").hidden = false; $(".cbody > .row").style.display = "";
     $(".feed").innerHTML = `<p class="hint">Loading...</p>`;
     try {
       const f = await api("GET", `/api/feed?${profiles.q()}`);
-      $(".feed").innerHTML = (f.data || []).map((m) => `<div class="card post" data-id="${m.id}" style="display:flex;gap:10px;cursor:pointer">
-          <img class="thumb" src="${esc(m.thumbnail_url || m.media_url || "")}" alt="" onerror="this.style.visibility='hidden'">
-          <div style="flex:1;min-width:0"><div class="hint">${new Date(m.timestamp).toLocaleDateString()} - ${m.like_count ?? 0} likes</div>
-          <div>${esc((m.caption || "").slice(0, 80))}</div><b>${m.comments_count ?? 0} comments</b></div></div>`).join("") || `<p class="hint">No posts found on @${esc(c.username)}.</p>`;
+      posts = f.data || [];
+      $(".feed").innerHTML = posts.map((m) => {
+        const ps = pics(m), n = ps.length, k = kindIcon(m);
+        return `<div class="plist-row post" data-id="${m.id}">
+          <div class="pthumb"><img src="${esc(ps[0] || "")}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">${n > 1 ? `<span class="badge">1/${n}</span>` : k ? `<span class="badge">${k}</span>` : ""}</div>
+          <div class="pinfo"><div class="cap">${esc(m.caption || "(no caption)")}</div>
+            <div class="stats"><span>♥ ${m.like_count ?? 0}</span><span>💬 ${m.comments_count ?? 0}</span><span>${ago(m.timestamp)}</span></div>
+            ${n > 1 ? `<div class="minis">${ps.slice(0, 5).map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join("")}${n > 5 ? `<span>+${n - 5}</span>` : ""}</div>` : ""}</div>
+          <span class="chev">›</span></div>`;
+      }).join("") || `<p class="hint">No posts found on @${esc(c.username)}.</p>`;
       $(".feed").querySelectorAll(".post").forEach((d) => (d.onclick = () => open(d.dataset.id)));
     } catch (e) { $(".feed").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
   }
 
   async function open(id) {
-    current = id; $(".feed").hidden = true; $(".cview").hidden = false;
+    current = id; $(".feed").hidden = true; $(".cview").hidden = false; $(".cbody > .row").style.display = "none";
+    window.scrollTo(0, 0);
+    const m = posts.find((x) => x.id === id);
+    $(".phead").innerHTML = m ? `<div class="swipe">${pics(m).map((u) => `<img src="${esc(u)}" alt="">`).join("")}</div>
+      <div class="hint selectable" style="margin:0 2px 10px">${esc((m.caption || "").slice(0, 300))}</div>
+      ${m.permalink ? `<a class="btn small" href="${esc(m.permalink)}" target="_blank" rel="noopener">Open on Instagram</a>` : ""}` : "";
     $(".clist").innerHTML = `<p class="hint">Loading comments...</p>`;
     const me = profiles.current().username;
     try {

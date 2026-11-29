@@ -61,6 +61,8 @@ async function shareFiles(files) {
 document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + b.dataset.page));
+  const sn = document.getElementById("screenName"); if (sn) sn.textContent = b.textContent.trim();
+  window.scrollTo(0, 0);
   if (tabHooks[b.dataset.page]) tabHooks[b.dataset.page]();
 }));
 
@@ -234,7 +236,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "7";
+export const APP_VERSION = "8";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 if (!native() && "serviceWorker" in navigator) {
