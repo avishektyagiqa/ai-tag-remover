@@ -2,6 +2,7 @@
 import {
   Input, Output, Conversion, BlobSource, BufferTarget, Mp4OutputFormat, CanvasSink, EncodedPacketSink,
   EncodedVideoPacketSource, EncodedAudioPacketSource, EncodedPacket, ALL_FORMATS, QUALITY_VERY_HIGH, canEncodeVideo,
+  CanvasSource, QUALITY_HIGH,
 } from "./lib/mediabunny.min.mjs";
 import { scanVideoFile } from "./meta.js";
 import * as L from "./logo.js";
@@ -225,4 +226,39 @@ export async function cleanVideo(file, boxes, brand, upscale, onProgress, templa
   conv.onProgress = (p) => progress(p, label);
   await conv.execute();
   return { blob: finish(output), reencoded: true, w: ow, h: oh, learned };
+}
+
+
+// Photos -> a vertical Reel (1080x1920, 30 fps): each photo shown `secs` seconds with a slow zoom and a short
+// cross-fade, on a blurred copy of itself (like Instagram's photo reels). The song is added by Instagram.
+export async function makeSlideshow(files, secs = 3, onProgress = () => {}) {
+  const W = 1080, H = 1920, FPS = 30, FADE = 0.4;
+  const bmps = []; for (const f of files) bmps.push(await createImageBitmap(f));
+  const frames = (b) => {                     // one finished frame per photo (blurred backdrop + photo fitted)
+    const c = new OffscreenCanvas(W, H), g = c.getContext("2d");
+    const cover = Math.max(W / b.width, H / b.height), fit = Math.min(W / b.width, H / b.height);
+    g.filter = "blur(40px) brightness(0.7)"; g.drawImage(b, (W - b.width * cover) / 2 - 40, (H - b.height * cover) / 2 - 40, b.width * cover + 80, b.height * cover + 80);
+    g.filter = "none"; return { c, fit };
+  };
+  const pre = bmps.map(frames);
+  const canvas = new OffscreenCanvas(W, H), ctx = canvas.getContext("2d");
+  const output = newOutput(), src = new CanvasSource(canvas, { codec: "avc", bitrate: QUALITY_HIGH });
+  output.addVideoTrack(src, { frameRate: FPS });
+  await output.start();
+  const total = Math.round(bmps.length * secs * FPS);
+  const draw = (i, t) => {                    // t = 0..1 inside photo i
+    const b = bmps[i], { c, fit } = pre[i], z = 1 + 0.06 * t, w = b.width * fit * z, h = b.height * fit * z;
+    ctx.drawImage(c, 0, 0); ctx.drawImage(b, (W - w) / 2, (H - h) / 2, w, h);
+  };
+  for (let f = 0; f < total; f++) {
+    const time = f / FPS, i = Math.min(bmps.length - 1, Math.floor(time / secs)), t = (time - i * secs) / secs;
+    ctx.globalAlpha = 1; draw(i, t);
+    const left = secs - (time - i * secs);
+    if (i < bmps.length - 1 && left < FADE) { ctx.globalAlpha = 1 - left / FADE; draw(i + 1, 0); ctx.globalAlpha = 1; }
+    await src.add(time, 1 / FPS);
+    if (f % 15 === 0) onProgress(f / total);
+  }
+  src.close(); await output.finalize();
+  onProgress(1);
+  return new File([finish(output)], `REEL_${Date.now()}.mp4`, { type: "video/mp4" });
 }

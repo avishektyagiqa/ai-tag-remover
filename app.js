@@ -1,7 +1,7 @@
 // Phone app UI: pick photos/videos, show found tags & logos, clean, save, share.
 import * as M from "./meta.js";
 import * as L from "./logo.js";
-import { analyzeVideo, cleanVideo, videoMetadata } from "./video.js";
+import { analyzeVideo, cleanVideo, videoMetadata, makeSlideshow } from "./video.js";
 import { loadBrand, drawTag } from "./tag.js";
 import { FILTERS, applyFilter, filterById, saveMyFilter, deleteMyFilter } from "./filters.js";
 import { learnFilter, packLut } from "./learnfilter.js";
@@ -87,7 +87,7 @@ async function openFilterSheet(kind, source, onDone) {
   let cur = getFilter(kind);
   const sh = document.createElement("div"); sh.className = "sheet";
   sh.innerHTML = `<div class="sheet-box fbox">
-    <div style="display:flex;justify-content:space-between;align-items:center"><b>${kind === "plan" ? "Filter for this post" : `Filter for all ${kind === "images" ? "photos" : "videos"}`}</b><button class="btn small primary fdone">Done</button></div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><b>${kind === "item" ? "Filter for this photo" : kind === "plan" ? "Filter for this post" : `Filter for all ${kind === "images" ? "photos" : "videos"}`}</b><button class="btn small primary fdone">Done</button></div>
     <div class="fcmp">${source ? `<canvas class="fafter"></canvas><canvas class="fbefore"></canvas><div class="fline"><span></span></div><span class="flab l">Before</span><span class="flab r">After</span>` : `<p class="hint" style="padding:30px 10px;text-align:center">${kind === "plan" ? "Choose photos first" : `Add a ${kind === "images" ? "photo" : "video"} above`} to see the before / after preview.</p>`}</div>
     ${source ? `<div class="hint" style="text-align:center;margin:4px 0 8px">Drag the line to compare before / after</div>` : ""}
     <label class="hint" style="display:flex;align-items:center;gap:10px">Strength <input type="range" class="fstr" min="10" max="100" step="5" style="flex:1"> <span class="fpct"></span></label>
@@ -422,7 +422,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "27";
+export const APP_VERSION = "28";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 if (!native() && "serviceWorker" in navigator) {
@@ -447,6 +447,12 @@ ready().then(() => {
   const menu = setupProfileMenu(document.getElementById("profileBtn"));
   const sch = setupSchedule(document.getElementById("page-schedule"), () => cleaned.slice(), menu, { autoClean, filterName: (k) => filterLabel(getFilter(k)),
     resetPlanFilter: () => localStorage.removeItem(FKEY("plan")),
+    filterLabel, makeSlideshow,
+    pickFilter: async (file, current, done) => {     // the before/after picker for ONE photo (New post / Edit); starts at its own filter
+      localStorage.setItem(FKEY("item"), JSON.stringify(current || { id: "none", strength: 1 }));
+      let src = null; try { if (file && file.type.startsWith("image/")) src = await createImageBitmap(file); } catch (e) {}
+      openFilterSheet("item", src, (cur) => { localStorage.removeItem(FKEY("item")); done(cur.id === "none" ? null : { id: cur.id, strength: cur.strength }); });
+    },
     planFilter: () => (getFilter("plan").id !== "none" ? getFilter("plan") : null), planFilterName: () => filterLabel(getFilter("plan")),
     pickPlanFilter: async (file, done) => {          // the same before/after filter picker, saved separately for New post
       let src = null; try { if (file && file.type.startsWith("image/")) src = await createImageBitmap(file); } catch (e) {}

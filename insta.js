@@ -3,6 +3,7 @@
 // Instagram's own login page; the app never sees them, and never holds Instagram tokens.
 import { suggest, remember, learn, loadStyle, styleSummary, classify } from "./replies.js";
 import { checkPost, needsAlt, LIMITS } from "./rules.js";
+import { openComposer } from "./composer.js";
 const safeUrl = (u) => (/^https:\/\//i.test(String(u || "")) ? esc(u) : "#");   // only real web links (never javascript: etc.)
 // dates are always shown day/month/year, e.g. 30/11/2026, 7:30 AM
 const p2 = (n) => String(n).padStart(2, "0");
@@ -180,222 +181,21 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     <div class="calday"></div>
   </div>
   <div class="card npost">
-    <b>New post</b>
-    <div class="hint" style="margin:4px 0 8px">You add everything yourself. Hidden tags & logos are removed automatically from the photos/videos you add.</div>
-    <div class="opts">
-      <label>Post type <select class="ptype"><option value="image">Photo post</option><option value="carousel">Carousel (2-10, 1st = cover)</option><option value="reel">Reel</option><option value="story">Story</option></select></label>
-      <label style="flex-wrap:wrap">Schedule time <input class="inp when" type="datetime-local" style="width:100%;margin:6px 0 0"><span class="hint whenx" style="width:100%;margin-top:4px"></span></label>
-      <label>Filter <button type="button" class="btn small fbtn">Original</button></label>
-      <label class="storyrow">Also share as a Story <input type="checkbox" class="alsostory" checked></label>
-    </div>
-    <div class="row"><button class="btn small primary from-phone">+ Add photos / videos</button><button class="btn small from-clean">+ From cleaned results</button><input type="file" class="pick" multiple accept="image/*,video/*" hidden></div>
-    <div class="status s-status"></div>
-    <div class="np-rest" hidden>
-      <div class="hint np-items-hint"></div>
-      <div class="np-items"></div>
-      <div class="capbox">
-        <textarea class="inp caption" rows="5" placeholder="Caption... #hashtags"></textarea>
-        <div class="hint ccount"></div>
-        <div class="row"><select class="inp saved"><option value="">Saved captions & hashtag sets...</option></select><button class="btn small save-cap">Save this caption</button></div>
-        <textarea class="inp fcomment" rows="2" placeholder="First comment (optional) - e.g. your hashtags, posted right after"></textarea><div class="hint fccount"></div>
-        <div class="row"><button class="btn small mvtags">Move #hashtags to first comment</button></div>
-      </div>
-      <div class="verr"></div>
-      <button class="btn pvbtn" style="width:100%;margin-bottom:6px">👁 Preview final post</button>
-      <div class="row"><button class="btn primary sched" style="flex:1">Schedule</button><button class="btn now">Post now</button></div>
-    </div>
-    <div class="hint quota"></div>
+    <button class="np-plus" aria-label="New post"><span>＋</span></button>
+    <div><b>New post</b><div class="hint">You add everything yourself. Hidden AI tags & logos are removed automatically.</div></div>
+    <div class="hint quota" style="width:100%"></div>
   </div>
   <div class="row" style="justify-content:space-between"><b class="ptitle">Posts</b><button class="btn small refresh">Refresh</button></div>
   <div class="plist"></div></div>`;
   const $ = (s) => root.querySelector(s);
-  // ---------------------------------------------------------------- New post (one form, everything added by hand)
-  // 1. type, time (default 7:30 AM), filter (default Original), also-Story (default ON)
-  // 2. add photos/videos -> tags & logos removed automatically, your filter applied
-  // 3. then: order (carousel: 1st = cover), alt text per photo, caption, first comment -> Schedule
-  let items = [], busy = false;                       // items: { src, fromClean, prep, url, alt }
-  const st = (t) => ($(".s-status").textContent = t || "");
-  const local = (d) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
-  const defaultWhen = () => { const d = new Date(); d.setHours(7, 30, 0, 0); if (d < Date.now() + 10 * 6e4) d.setDate(d.getDate() + 1); return d; };   // next 7:30 AM
-  const whenx = () => { const d = new Date($(".when").value); $(".whenx").textContent = isNaN(d) ? "" : `Posts on ${d.toLocaleDateString("en-GB", { weekday: "long" })}, ${fmtDT(d)}`; };
-  $(".when").addEventListener("input", whenx); $(".when").addEventListener("change", whenx);
-  $(".when").value = local(defaultWhen()); whenx();
-  const type = () => $(".ptype").value;
-
-  // captions
-  const caps = () => JSON.parse(localStorage.getItem(LS.captions) || "[]");
-  const fillCaps = () => { $(".saved").innerHTML = `<option value="">Saved captions & hashtag sets...</option>` + caps().map((c, i) => `<option value="${i}">${esc(c.slice(0, 50))}</option>`).join(""); };
-  fillCaps();
-  $(".saved").onchange = () => { const c = caps()[$(".saved").value]; if (c) { const t = $(".caption"); t.value = t.value ? t.value + "\n" + c : c; count(); } $(".saved").value = ""; };
-  $(".save-cap").onclick = () => { const v = $(".caption").value.trim(); if (!v) return; localStorage.setItem(LS.captions, JSON.stringify([...caps(), v])); fillCaps(); };
-
-  // Instagram's limits + what each type needs, checked live (rules.js - the helper checks the same again)
-  const over = (n, max) => (n > max ? ` class="over"` : "");
-  const shapeErrors = () => {
-    const t = type(), n = items.length, kinds = items.map((it) => it.prep.kind), e = [];
-    if (!n) return e;
-    if (t === "image") { if (n > 1) e.push("A photo post has 1 photo - choose Carousel for more."); if (kinds.includes("video")) e.push("That's a video - choose Reel (or Carousel / Story)."); }
-    if (t === "carousel" && (n < 2 || n > 10)) e.push(`A carousel needs 2 to 10 photos/videos (you have ${n}).`);
-    if (t === "reel") { if (n > 1) e.push("A reel has 1 video."); if (kinds.includes("image")) e.push("A reel needs a video, not a photo."); }
-    if (t === "story" && n > 1) e.push("A story has 1 photo or video.");
-    items.forEach((it, i) => { if (it.report && it.report.left.length) e.push(`${i + 1}: AI tags still found (${it.report.left.join(", ")}) - remove it and add it again.`); });
-    return e;
-  };
-  const count = () => {
-    const t = type(), car = t === "carousel";
-    const r = checkPost({ type: t, caption: $(".caption").value, firstComment: $(".fcomment").value, altText: items[0] ? items[0].alt : "",
-      hasPhoto: items.some((it) => it.prep.kind === "image"), kinds: car ? items.map((it) => it.prep.kind) : null, altTexts: car ? items.map((it) => it.alt || "") : null });
-    const c = r.counts, errors = [...shapeErrors(), ...r.errors];
-    $(".np-items").querySelectorAll(".pkc").forEach((el) => { const n = [...String(items[+el.dataset.i].alt || "").trim()].length; el.innerHTML = `<span${over(n, LIMITS.alt)}>${n}/${LIMITS.alt} characters</span>`; });
-    $(".ccount").innerHTML = `<span${over(c.caption, LIMITS.caption)}>${c.caption}/${LIMITS.caption} characters</span> · <span${over(c.hashtags, LIMITS.hashtags)}>${c.hashtags}/${LIMITS.hashtags} hashtags</span> (caption + first comment) · <span${over(c.mentions, LIMITS.mentions)}>${c.mentions}/${LIMITS.mentions} @mentions</span>`;
-    $(".fccount").innerHTML = c.comment ? `<span${over(c.comment, LIMITS.comment)}>${c.comment}/${LIMITS.comment} characters</span>` : "";
-    $(".verr").innerHTML = errors.length ? `<ul>${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : "";
-    $(".sched").disabled = $(".now").disabled = busy || !items.length || errors.length > 0;
-    return { ...r, errors };
-  };
-  for (const k of [".caption", ".fcomment"]) $(k).addEventListener("input", count);
-
-  // the photos/videos: order (carousel cover first), alt text per photo
-  const needAlt = (it) => it.prep.kind === "image" && (type() === "image" || type() === "carousel");
-  const thumb = (it) => (it.prep.kind === "video" ? `<video src="${it.url}#t=0.5" muted playsinline></video>` : `<img src="${it.url}" alt="">`);
-  function drawItems() {
-    const t = type(), car = t === "carousel";
-    $(".np-rest").hidden = !items.length;
-    $(".capbox").hidden = t === "story";                 // stories have no caption
-    $(".storyrow").hidden = t === "story";
-    $(".np-items-hint").textContent = car && items.length ? "Use ↑ ↓ to change the order - the first one is the cover." : "";
-    $(".np-items").innerHTML = items.map((it, i) => `<div class="aprow" data-i="${i}">${thumb(it)}${car && i === 0 ? `<span class="cover">COVER</span>` : ""}
-        <div style="flex:1;min-width:0">
-          <div style="display:flex;gap:6px;align-items:center"><b class="hint" style="flex:1">${i + 1}. ${it.prep.kind === "video" ? "Video" : "Photo"}</b>
-            ${car ? `<button class="btn small mvup"${i ? "" : " disabled"}>↑</button><button class="btn small mvdn"${i < items.length - 1 ? "" : " disabled"}>↓</button>` : ""}<button class="btn small apx">×</button></div>
-          ${needAlt(it) ? `<textarea class="inp apa" rows="2" placeholder="Alt text (required) - describe this photo">${esc(it.alt || "")}</textarea><div class="hint pkc" data-i="${i}"></div>` : `<div class="hint">${it.prep.kind === "video" ? "No alt text needed for videos." : "Stories have no alt text."}</div>`}
-          ${checkHtml(it)}
-          ${it.prep.warn && t !== "story" ? `<div class="hint" style="color:var(--warn)">${esc(it.prep.warn)}</div>` : ""}
-        </div></div>`).join("");
-    $(".np-items").querySelectorAll(".aprow").forEach((row) => {
-      const i = +row.dataset.i, it = items[i];
-      row.querySelector("img, video").onclick = () => preview(i);
-      const a = row.querySelector(".apa"); if (a) a.addEventListener("input", () => { it.alt = a.value; count(); });
-      const up = row.querySelector(".mvup"), dn = row.querySelector(".mvdn");
-      if (up) up.onclick = () => { [items[i - 1], items[i]] = [items[i], items[i - 1]]; drawItems(); };
-      if (dn) dn.onclick = () => { [items[i + 1], items[i]] = [items[i], items[i + 1]]; drawItems(); };
-      row.querySelector(".apx").onclick = () => { URL.revokeObjectURL(it.url); if (it.srcUrl) URL.revokeObjectURL(it.srcUrl); items.splice(i, 1); drawItems(); };
-    });
-    count();
-  }
-  // the cleaning check shown under every photo/video: what was found, what was removed, what is left
-  function checkHtml(it) {
-    const r = it.report; if (!r) return "";
-    const ok = !r.left.length;
-    return `<div class="ncheck">
-      <span class="tag ${ok ? "ok" : "bad"}">${ok ? "✓ Clean - checked after cleaning" : "⚠ Still has: " + esc(r.left.join(", "))}</span>
-      <div class="hint">🏷 ${r.found.length ? `AI tags found: <b>${esc(r.found.join(", "))}</b> → removed` : "No AI tags were found"}${r.metaBefore ? ` · hidden info ${r.metaBefore} block${r.metaBefore > 1 ? "s" : ""} → ${r.metaLeft ? `${r.metaLeft} left` : "all removed (colour profile kept)"}` : ""}</div>
-      <div class="hint">🔍 ${r.logos ? `${r.logos} logo${r.logos > 1 ? "s" : ""} removed · <b>@avikaslife</b> tag added in its place` : "No known logo found - nothing added"}${r.note ? ` · ${esc(r.note)}` : ""}</div>
-      ${r.filter ? `<div class="hint">🎨 Filter: ${esc(r.filter)}</div>` : ""}</div>`;
-  }
-  // preview: the final post exactly as it will be uploaded (swipe for a carousel, hold to see the original)
-  function preview(start = 0) {
-    if (!items.length) return;
-    const t = type(), who = profiles.current(), when = new Date($(".when").value);
-    const sh = document.createElement("div"); sh.className = "sheet";
-    sh.innerHTML = `<div class="sheet-box">
-      <div style="display:flex;justify-content:space-between;align-items:center"><b>Preview - final ${t === "image" ? "photo post" : t}</b><button class="btn small primary pvdone">Close</button></div>
-      <div class="hint" style="margin:4px 0">This is exactly what will be posted. ${items.length > 1 ? "Swipe to see each one. " : ""}Press and hold <b>Hold: original</b> to compare.</div>
-      <div class="pvwrap">${items.map((it, i) => `<div class="pvitem" data-i="${i}">${it.prep.kind === "video" ? `<video src="${it.url}" controls playsinline muted></video>` : `<img src="${it.url}" alt="">`}
-        ${t === "carousel" ? `<span class="pvn">${i + 1}/${items.length}${i === 0 ? " · COVER" : ""}</span>` : ""}</div>`).join("")}</div>
-      <div class="row"><button class="btn small pvorig">Hold: original</button></div>
-      <div class="pvcap">${who ? `<b>@${esc(who.username)}</b> ` : ""}${t === "story" ? `<span class="hint">Story - no caption</span>` : esc($(".caption").value) || `<span class="hint">(no caption)</span>`}</div>
-      ${t !== "story" && $(".fcomment").value.trim() ? `<div class="hint">First comment: ${esc($(".fcomment").value)}</div>` : ""}
-      <div class="hint" style="margin-top:6px">📅 ${isNaN(when) ? "No time set" : fmtDT(when)}${t !== "story" && $(".alsostory").checked ? " · also shared as a Story" : ""}</div>
-      ${items.map((it, i) => it.report ? `<div class="hint">${items.length > 1 ? `${i + 1}: ` : ""}${it.report.left.length ? "⚠ still has AI tags" : "✓ no AI tags"} · ${it.report.logos ? "logo replaced by @avikaslife" : "no logo"}</div>` : "").join("")}
-    </div>`;
-    document.body.appendChild(sh);
-    const wrap = sh.querySelector(".pvwrap"), cur = () => Math.round(wrap.scrollLeft / Math.max(1, wrap.clientWidth));
-    requestAnimationFrame(() => (wrap.scrollLeft = start * wrap.clientWidth));
-    const close = () => { sh.querySelectorAll("video").forEach((v) => v.pause()); sh.remove(); };
-    sh.querySelector(".pvdone").onclick = close; sh.onclick = (e) => { if (e.target === sh) close(); };
-    const b = sh.querySelector(".pvorig");
-    const on = (e) => { e.preventDefault(); const i = cur(), m = sh.querySelectorAll(".pvitem")[i].querySelector("img, video"); m.dataset.final = m.src; m.src = items[i].srcUrl; b.textContent = "Original"; };
-    const off = () => { sh.querySelectorAll(".pvitem img, .pvitem video").forEach((m) => { if (m.dataset.final) { m.src = m.dataset.final; delete m.dataset.final; } }); b.textContent = "Hold: original"; };
-    b.onpointerdown = on; b.onpointerup = off; b.onpointerleave = off; b.oncontextmenu = (e) => e.preventDefault();
-  }
-  // clean (remove hidden tags + logos, add the @avikaslife tag where a logo was) and apply the chosen filter
-  async function process(it, label) {
-    const filt = tools.planFilter ? tools.planFilter() : null;
-    const out = tools.autoClean ? await tools.autoClean(it.src, (w) => st(`${label}: ${w}`), filt) : it.src;
-    if (it.url) URL.revokeObjectURL(it.url);
-    it.report = out.report || null; it.prep = await prepare(out); it.url = URL.createObjectURL(out);
-    if (!it.srcUrl) it.srcUrl = URL.createObjectURL(it.src);
-  }
-  async function addFiles(files, fromClean) {
-    if (busy) return;
-    busy = true; count();
-    // Android only lets the app read picked files for a short time -> copy them right away
-    const copies = await Promise.all(files.slice(0, 10).map(async (f) => new File([await f.arrayBuffer()], f.name, { type: f.type })));
-    for (let i = 0; i < copies.length; i++) {
-      const it = { src: copies[i], fromClean, alt: "" };
-      try { await process(it, `Cleaning ${i + 1}/${copies.length}`); items.push(it); } catch (e) { alert(`${copies[i].name}: ${e.message}`); }
-    }
-    // pick the type that fits what was added (you can still change it)
-    if (type() === "image" && items.length > 1) $(".ptype").value = "carousel";
-    else if ((type() === "image" || type() === "carousel") && items.length === 1) $(".ptype").value = items[0].prep.kind === "video" ? "reel" : "image";
-    busy = false; st(items.length ? "Ready - fill in the details below, then tap Schedule." : ""); drawItems();
-  }
-  $(".from-phone").onclick = () => $(".pick").click();
-  $(".pick").onchange = () => { const f = [...$(".pick").files]; $(".pick").value = ""; addFiles(f, false); };
-  $(".from-clean").onclick = () => {
-    const files = getCleaned();
-    if (!files.length) return alert("No cleaned files yet - clean photos/videos in the Tag Remover tab first.");
-    addFiles(files, true);
-  };
-  // filter: Original by default; changing it re-applies it to what you already added
-  const fName = () => (tools.planFilterName ? tools.planFilterName() : "Original");
-  const showF = () => ($(".fbtn").textContent = fName());
-  showF();
-  $(".fbtn").onclick = () => {
-    if (!tools.pickPlanFilter) return;
-    const before = fName(), first = items.find((it) => it.prep.kind === "image");
-    tools.pickPlanFilter(first ? first.src : null, async () => {
-      showF();
-      if (fName() === before || !items.length || busy) return;
-      busy = true; count();
-      try { for (let i = 0; i < items.length; i++) await process(items[i], `Applying filter ${i + 1}/${items.length}`); st("Filter applied ✓"); } catch (e) { st("Error: " + e.message); }
-      busy = false; drawItems();
-    });
-  };
-  $(".ptype").addEventListener("change", drawItems);
-  drawItems();
-
-  async function submit(now) {
-    const t = type(), caption = t === "story" ? "" : $(".caption").value, first = t === "story" ? "" : $(".fcomment").value;
-    let pq; try { pq = profiles.q(); } catch (e) { return alert(e.message); }
-    if (!items.length) return alert("Add a photo or video first.");
-    const chk = count(); if (chk.errors.length) return alert(chk.errors.join("\n"));
-    const when = now ? null : new Date($(".when").value);
-    if (!now && (isNaN(when) || when < Date.now() - 60e3)) return alert("Pick a schedule time in the future (or use Post now).");
-    const who = profiles.current(), story = t !== "story" && $(".alsostory").checked;
-    const what = `${t === "image" ? "photo post" : t === "carousel" ? `${items.length}-item carousel` : t}${story ? " + Story" : ""}`;
-    if (!confirm(now ? `Post this ${what} now on @${who.username}?` : `Schedule this ${what} on @${who.username} for ${fmtDT(when)}?`)) return;
-    busy = true; count();
-    try {
-      const media = [];
-      for (let i = 0; i < items.length; i++) { st(`Uploading ${i + 1}/${items.length}...`); media.push(await api("POST", "/api/media", undefined, { blob: items[i].prep.blob, type: items[i].prep.type })); }
-      st("Scheduling...");
-      await api("POST", "/api/posts", { profile: pq.split("=")[1], type: t, media, caption, publishAt: now ? undefined : when.toISOString(), firstComment: first, alsoStory: story,
-        altText: t === "image" ? items[0].alt || "" : "", altTexts: t === "carousel" ? items.map((it) => (it.prep.kind === "image" ? it.alt || "" : "")) : undefined });
-      st(now ? `Sent - it will appear on @${who.username} within a few minutes.` : `Scheduled for ${fmtDT(when)} on @${who.username} ✓ - see the calendar above.`);
-      items.forEach((it) => { URL.revokeObjectURL(it.url); if (it.srcUrl) URL.revokeObjectURL(it.srcUrl); }); items = [];
-      $(".caption").value = ""; $(".fcomment").value = ""; $(".alsostory").checked = true; $(".when").value = local(defaultWhen()); whenx();
-      $(".ptype").value = "image"; if (tools.resetPlanFilter) tools.resetPlanFilter(); showF();      // next post starts fresh: Photo post, Original
-      list();
-    } catch (e) { st("Error: " + e.message); }
-    busy = false; drawItems();
-  }
-  $(".pvbtn").onclick = () => preview(0);
-  $(".sched").onclick = () => submit(false);
-  $(".now").onclick = () => submit(true);
-  const splitTags = (text) => { const tags = text.match(/#[^\s#]+/g) || []; return { text: text.replace(/(^|\s)#[^\s#]+/g, "").replace(/[ \t]+\n/g, "\n").trim(), tags: tags.join(" ") }; };
-  $(".mvtags").onclick = () => { const s = splitTags($(".caption").value); if (!s.tags) return; $(".caption").value = s.text; $(".fcomment").value = [$(".fcomment").value, s.tags].filter(Boolean).join(" "); count(); };
+  // ---------------------------------------------------------------- ＋ New post / Edit: the Instagram-style steps (composer.js)
+  const D = { api, profiles, esc, checkPost, LIMITS, prepare, fmtDT, tools, getCleaned,
+    captions: { list: () => JSON.parse(localStorage.getItem(LS.captions) || "[]"), add: (c) => localStorage.setItem(LS.captions, JSON.stringify([...JSON.parse(localStorage.getItem(LS.captions) || "[]"), c])) },
+    mediaUrl: (m) => `${cfg().url}/m/${encodeURIComponent(m.id)}.${encodeURIComponent(m.ext)}` };
+  const done = (p, now) => { list(); const w = profiles.current(); toast(now ? `Sent - it will appear on @${w.username} within a few minutes.` : `Scheduled for ${fmtDT(p.publishAt)} ✓`); };
+  const compose = (opts = {}) => { try { profiles.q(); } catch (e) { return alert(e.message); } openComposer(D, { ...opts, onDone: done }); };
+  $(".np-plus").onclick = () => compose();
+  function toast(t) { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 3500); }
 
   let schedPager = null, calPosts = [], calSel = null;
   // ---------------------------------------------------------------- post calendar
@@ -424,84 +224,12 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     $(".calday").innerHTML = `<div class="hint" style="margin:8px 2px 4px"><b>${sel.toLocaleDateString("en-GB", { weekday: "long" })}, ${fmtD(sel)}</b></div>
       ${list.map((p) => `<div class="drow"><b>${new Date(p.publishAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])}</b><span class="hint">${esc((p.caption || "").slice(0, 60))}</span></div>`).join("") || `<div class="hint">Nothing scheduled this day.</div>`}
       <button class="btn small calplan" style="margin-top:6px">+ Plan a post this day</button>`;
-    $(".calplan").onclick = () => {
-      const w = new Date($(".when").value || Date.now()), d = new Date(sel); d.setHours(w.getHours() || 19, w.getMinutes(), 0, 0);
-      if (d < Date.now() + 5 * 6e4) d.setTime(Date.now() + 60 * 6e4);
-      $(".when").value = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
-      root.querySelector(".ptype").scrollIntoView({ behavior: "smooth", block: "center" });
-    };
+    $(".calplan").onclick = () => compose({ day: sel });
   }
   root.querySelectorAll(".seg2 button").forEach((b) => (b.onclick = () => { localStorage.setItem("aitr.calView", b.dataset.v); drawCal(); }));
   // the photos/videos of a post that is still waiting (served by your helper until it is posted)
   const murl = (m) => `${cfg().url}/m/${encodeURIComponent(m.id)}.${encodeURIComponent(m.ext)}`;
   const mthumb = (m, i, car) => `<div class="pth">${m.kind === "video" ? `<video src="${murl(m)}#t=0.5" muted playsinline preload="metadata"></video>` : `<img src="${murl(m)}" alt="" loading="lazy">`}${car && i === 0 ? `<span class="cover">COVER</span>` : ""}</div>`;
-  // edit a waiting post: time, photo order, alt text, caption, first comment, also-Story
-  function editSheet(p0) {
-    const p = JSON.parse(JSON.stringify(p0)), car = p.type === "carousel", order = p.media.map((_, i) => i);
-    const alts = car ? p.media.map((m, i) => (p.altTexts && p.altTexts[i]) || "") : [p.altText || ""];
-    const sh = document.createElement("div"); sh.className = "sheet";
-    sh.innerHTML = `<div class="sheet-box">
-      <div style="display:flex;justify-content:space-between;align-items:center"><b>Edit ${esc({ image: "photo post", reel: "reel", carousel: "carousel", story: "story" }[p.type])}</b><button class="btn small ecancel">Cancel</button></div>
-      <label class="hint">Schedule time</label><input class="inp ewhen" type="datetime-local" value="${local(new Date(p.publishAt))}"><div class="hint ewhenx"></div>
-      <div class="eitems"></div>
-      ${p.type !== "story" ? `<label class="hint">Caption</label><textarea class="inp ecap" rows="5">${esc(p.caption || "")}</textarea><div class="hint ecc"></div>
-      <label class="hint">First comment (optional)</label><textarea class="inp efc" rows="2">${esc(p.firstComment || "")}</textarea>
-      <label class="hint" style="display:flex;align-items:center;gap:8px;margin:8px 0">Also share as a Story <input type="checkbox" class="estory"${p.alsoStory ? " checked" : ""}></label>` : `<div class="hint">Stories have no caption.</div>`}
-      <div class="verr eerr"></div>
-      <button class="btn primary esave" style="width:100%">Save changes</button><div class="status estat"></div>
-      <div class="hint">To change the photos themselves, cancel this post and make a new one.</div></div>`;
-    document.body.appendChild(sh);
-    const q = (x) => sh.querySelector(x);
-    const close = () => sh.remove();
-    q(".ecancel").onclick = close; sh.onclick = (e) => { if (e.target === sh) close(); };
-    const wx = () => { const d = new Date(q(".ewhen").value); q(".ewhenx").textContent = isNaN(d) ? "" : `Posts on ${d.toLocaleDateString("en-GB", { weekday: "long" })}, ${fmtDT(d)}`; };
-    q(".ewhen").addEventListener("input", wx); q(".ewhen").addEventListener("change", wx); wx();
-    const needA = (m) => m.kind === "image" && (p.type === "image" || car);
-    const draw = () => {
-      q(".eitems").innerHTML = order.map((oi, i) => { const m = p.media[oi]; return `<div class="aprow" data-i="${i}">${mthumb(m, i, car)}
-        <div style="flex:1;min-width:0">
-          <div style="display:flex;gap:6px;align-items:center"><b class="hint" style="flex:1">${i + 1}. ${m.kind === "video" ? "Video" : "Photo"}</b>
-            ${car ? `<button class="btn small eup"${i ? "" : " disabled"}>↑</button><button class="btn small edn"${i < order.length - 1 ? "" : " disabled"}>↓</button>` : ""}</div>
-          ${needA(m) ? `<textarea class="inp ealt" rows="2" placeholder="Alt text (required) - describe this photo">${esc(alts[car ? oi : 0])}</textarea>` : ""}
-        </div></div>`; }).join("");
-      sh.querySelectorAll(".eitems .aprow").forEach((row) => {
-        const i = +row.dataset.i, a = row.querySelector(".ealt");
-        if (a) a.addEventListener("input", () => { alts[car ? order[i] : 0] = a.value; check(); });
-        const up = row.querySelector(".eup"), dn = row.querySelector(".edn");
-        if (up) up.onclick = () => { [order[i - 1], order[i]] = [order[i], order[i - 1]]; draw(); };
-        if (dn) dn.onclick = () => { [order[i + 1], order[i]] = [order[i], order[i + 1]]; draw(); };
-      });
-      check();
-    };
-    const body = () => {
-      const b = { publishAt: new Date(q(".ewhen").value).toISOString() };
-      if (p.type !== "story") { b.caption = q(".ecap").value; b.firstComment = q(".efc").value; b.alsoStory = q(".estory").checked; }
-      if (car) { b.order = order; b.altTexts = order.map((oi) => alts[oi]); } else if (p.type === "image") b.altText = alts[0];
-      return b;
-    };
-    function check() {
-      let errs = [];
-      const d = new Date(q(".ewhen").value);
-      if (isNaN(d) || d < Date.now() - 60e3) errs.push("Pick a schedule time in the future.");
-      const cap = q(".ecap") ? q(".ecap").value : "", fc = q(".efc") ? q(".efc").value : "";
-      const r = checkPost({ type: p.type, caption: cap, firstComment: fc, altText: alts[0], hasPhoto: p.media.some((m) => m.kind === "image"),
-        kinds: car ? order.map((oi) => p.media[oi].kind) : null, altTexts: car ? order.map((oi) => alts[oi]) : null });
-      errs = errs.concat(r.errors);
-      if (q(".ecc")) q(".ecc").textContent = `${r.counts.caption}/${LIMITS.caption} characters · ${r.counts.hashtags}/${LIMITS.hashtags} hashtags · ${r.counts.mentions}/${LIMITS.mentions} @mentions`;
-      q(".eerr").innerHTML = errs.length ? `<ul>${errs.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : "";
-      q(".esave").disabled = errs.length > 0;
-      return errs;
-    }
-    for (const x of [".ecap", ".efc", ".ewhen"]) if (q(x)) q(x).addEventListener("input", check);
-    q(".ewhen").addEventListener("change", check);
-    draw();
-    q(".esave").onclick = async () => {
-      if (check().length) return;
-      q(".esave").disabled = true; q(".estat").textContent = "Saving...";
-      try { await api("PATCH", `/api/posts/${p.id}`, body()); close(); list(); }
-      catch (e) { q(".estat").textContent = "Error: " + e.message; q(".esave").disabled = false; }
-    };
-  }
   const LABEL = { scheduled: ["Scheduled", "var(--accent)"], processing: ["Posting...", "var(--warn)"], published: ["Posted ✓", "var(--ok)"], failed: ["Failed", "var(--bad)"], cancelled: ["Cancelled", "var(--muted)"] };
   async function list() {
     const c = profiles.current();
@@ -509,7 +237,6 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     $(".sched-body").style.display = c ? "" : "none";
     if (!c) return;
     $(".ptitle").textContent = `Posts on @${c.username}`;
-    showF();
     try {
       const posts = await api("GET", `/api/posts?${profiles.q()}`);
       calPosts = posts; drawCal();
@@ -525,14 +252,18 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
           ${waiting && p.media && p.media.length ? `<div class="pthumbs">${p.media.map((m, i) => mthumb(m, i, p.type === "carousel")).join("")}</div>` : ""}
           <div class="hint">${esc((p.caption || "").slice(0, 120))}</div>
           ${waiting && p.firstComment ? `<div class="hint">First comment: ${esc(p.firstComment.slice(0, 80))}</div>` : ""}
-          ${waiting && p.alsoStory ? `<div class="hint">+ also shared as a Story</div>` : ""}
+          ${waiting && p.audio ? `<div class="hint">♪ ${esc(p.audio.title)}${p.audio.artist ? ` - ${esc(p.audio.artist)}` : ""}</div>` : ""}
+          ${waiting && p.poll ? `<div class="hint">📊 Poll: ${esc(p.poll.options.join(" / "))}</div>` : waiting && p.prompt ? `<div class="hint">💬 Comment prompt</div>` : ""}
+          ${waiting && p.collaborators && p.collaborators.length ? `<div class="hint">🤝 with ${p.collaborators.map((u) => "@" + esc(u)).join(", ")}</div>` : ""}
+          ${waiting && p.tags && p.tags.some((t) => t.length) ? `<div class="hint">👤 tagged: ${[...new Set(p.tags.flat().map((t) => "@" + t.username))].map(esc).join(", ")}</div>` : ""}
+          ${waiting && p.alsoStory ? `<div class="hint">+ also shared as a Story</div>` : ""}${waiting && p.trial ? `<div class="hint">Trial reel</div>` : ""}
           ${p.error ? `<div class="hint" style="color:var(--bad)">${esc(p.error)}</div>` : ""}
           <div class="row">${p.permalink ? `<a class="btn small" href="${safeUrl(p.permalink)}" target="_blank" rel="noopener">Open on Instagram</a>` : ""}
           ${p.status === "scheduled" || p.status === "failed" ? `<button class="btn small primary pedit" data-id="${p.id}">✏️ Edit</button><button class="btn small pnow" data-id="${p.id}">Post now</button>` : ""}
           ${p.status !== "processing" ? `<button class="btn small pdel" data-id="${p.id}">${p.status === "scheduled" ? "Cancel" : "Remove from list"}</button>` : ""}</div></div>`;
       }).join(""));
       $(".plist").querySelectorAll(".pth img:not([data-on]), .pth video:not([data-on])").forEach((m) => { m.dataset.on = 1; m.addEventListener("error", () => m.parentNode.classList.add("gone")); });
-      $(".plist").querySelectorAll(".pedit:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = () => { const p = all.find((x) => x.id === b.dataset.id); if (p) editSheet(p); }; });
+      $(".plist").querySelectorAll(".pedit:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = () => { const p = all.find((x) => x.id === b.dataset.id); if (p) compose({ existing: p }); }; });
       $(".plist").querySelectorAll(".pnow:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = async () => { try { await api("POST", `/api/posts/${b.dataset.id}/now`); list(); } catch (e) { alert(e.message); } }; });
       $(".plist").querySelectorAll(".pdel:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = async () => { if (!confirm("Sure?")) return; try { await api("DELETE", `/api/posts/${b.dataset.id}`); list(); } catch (e) { alert(e.message); } }; });
       return items.length;
