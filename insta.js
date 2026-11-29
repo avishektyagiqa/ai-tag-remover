@@ -595,7 +595,7 @@ export function setupAuto(root, menu) {
   const HELP = {
     review: "Comments the bot isn't sure about. Edit the reply if you like, then ✓ to approve or ✗ to skip. Nothing here is posted without your ✓.",
     planned: "Replies the bot will post at the next hourly check (only while auto-reply is ON). ✗ cancels one; Post now sends it right away.",
-    replied: "What the bot replied. Undo deletes that reply from Instagram.",
+    replied: "What the bot replied. These stay here until you remove them. \"Remove from list\" / Clear all only tidy this list; Undo deletes the reply from Instagram.",
     hidden: "Comments hidden because they mention AI. Unhide shows them again.",
     skipped: "Not replied: spam, rude, only tagging friends, people already answered on that post, extra comments from the same person, or skipped by you. You can still reply to one with ✓.",
   };
@@ -657,6 +657,7 @@ export function setupAuto(root, menu) {
       body += `<div class="row"><button class="btn small now">${i.action === "hide-planned" ? "Hide now" : "Post now"}</button><button class="btn small no">✗ Cancel</button>${open}</div>`;
     } else if (i.action === "replied" || i.action === "undone") {
       body = `<div class="reply-line">↳ ${esc(i.reply)} <span class="hint">${when(i.doneAt)}</span></div>
+        <button class="rm-btn">✕ Remove from list</button>
         <div class="row">${i.action === "replied" ? `<button class="btn small undo">Undo (delete reply)</button>` : `<span class="hint">Undone ✓</span>`}${open}</div>`;
     } else if (i.action === "hidden" || i.action === "unhidden") {
       body = `<div class="row">${i.action === "hidden" ? `<button class="btn small unhide">Unhide</button>` : `<span class="hint">Unhidden ✓</span>`}${open}</div>`;
@@ -666,6 +667,14 @@ export function setupAuto(root, menu) {
 
   function load() {
     lp?.stop(); $(".alist").innerHTML = ""; $(".tabhelp").textContent = HELP[tab];
+    // Replied tab: stays until you clear it (Clear all) or remove items one by one
+    if (tab === "replied") {
+      $(".tabhelp").insertAdjacentHTML("beforeend", ` <button class="btn small clear-all" style="margin-top:6px">Clear all</button>`);
+      $(".clear-all").onclick = async () => {
+        if (!confirm("Clear the whole Replied list?\n\nThis only empties the list in the app. The replies stay on Instagram.")) return;
+        try { const r = await api("POST", `/api/auto/clear?${profiles.q()}`, { tab: "replied" }); status(); load(); setTimeout(() => alert(`Cleared ${r.removed} from the list ✓`), 50); } catch (e) { alert(e.message); }
+      };
+    }
     const q = profiles.q(), t = tab;
     lp = pager($(".alist"),
       async (after) => { const r = await api("GET", `/api/auto/items?tab=${t}&limit=10&${q}${after ? `&after=${after}` : ""}`); return { items: r.data || [], next: r.next }; },
@@ -681,6 +690,7 @@ export function setupAuto(root, menu) {
           b(".now", async () => { if (!confirm("Post this on Instagram now?")) return; await op("post-now"); done("Done ✓"); });
           b(".undo", async () => { if (!confirm("Delete this reply from Instagram?")) return; await op("undo"); done("Reply deleted ✓"); });
           b(".unhide", async () => { await op("unhide"); done("Unhidden ✓"); });
+          b(".rm-btn", async () => { await op("remove"); el.remove(); status(); });           // list only, the reply stays on Instagram
         });
         return items.length;
       }, { empty: { review: "Nothing waiting for you 🎉", planned: "Nothing planned.", replied: "No replies yet.", hidden: "Nothing hidden.", skipped: "Nothing skipped." }[t], more: "Load more" });
