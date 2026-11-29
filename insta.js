@@ -2,6 +2,7 @@
 // Talks only to your own helper (Cloudflare), which talks to Instagram. Passwords go only to
 // Instagram's own login page; the app never sees them, and never holds Instagram tokens.
 import { suggest, remember, learn, loadStyle, styleSummary, classify } from "./replies.js";
+import { checkPost, needsAlt, LIMITS } from "./rules.js";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const LS = { url: "aitr.helperUrl", key: "aitr.appKey", profile: "aitr.profile", captions: "aitr.captions", used: "aitr.usedReplies" };
 const cfg = () => ({ url: (localStorage.getItem(LS.url) || "").replace(/\/+$/, ""), key: localStorage.getItem(LS.key) || "" });
@@ -183,10 +184,11 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     <textarea class="inp caption" rows="5" placeholder="Caption... #hashtags"></textarea>
     <div class="hint ccount"></div>
     <div class="row"><select class="inp saved"><option value="">Saved captions & hashtag sets...</option></select><button class="btn small save-cap">Save this caption</button></div>
-    <textarea class="inp alttext" rows="2" maxlength="1000" placeholder="Alt text (optional) - describe the photo for people who can't see it"></textarea>
-    <textarea class="inp fcomment" rows="2" placeholder="First comment (optional) - e.g. your hashtags, posted right after"></textarea>
+    <div class="altbox"><textarea class="inp alttext" rows="2" placeholder="Alt text (required) - describe the photo for people who can't see it"></textarea><div class="hint acount"></div></div>
+    <textarea class="inp fcomment" rows="2" placeholder="First comment (optional) - e.g. your hashtags, posted right after"></textarea><div class="hint fccount"></div>
     <div class="row"><button class="btn small mvtags">Move #hashtags to first comment</button><label class="hint" style="display:flex;align-items:center;gap:8px">Also share as a Story <input type="checkbox" class="alsostory"></label></div>
     <label class="hint">When</label><input class="inp when" type="datetime-local">
+    <div class="verr"></div>
     <div class="row"><button class="btn primary sched" style="flex:1">Schedule</button><button class="btn now">Post now</button></div>
     <div class="status s-status"></div><div class="hint quota"></div>
   </div>
@@ -204,13 +206,25 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
   fillCaps();
   $(".saved").onchange = () => { const c = caps()[$(".saved").value]; if (c) { const t = $(".caption"); t.value = t.value ? t.value + "\n" + c : c; count(); } $(".saved").value = ""; };
   $(".save-cap").onclick = () => { const v = $(".caption").value.trim(); if (!v) return; localStorage.setItem(LS.captions, JSON.stringify([...caps(), v])); fillCaps(); };
-  const count = () => { const v = $(".caption").value, tags = (v.match(/#[^\s#]+/g) || []).length; $(".ccount").textContent = `${v.length}/2200 characters - ${tags}/30 hashtags`; $(".ccount").style.color = v.length > 2200 || tags > 30 ? "var(--bad)" : ""; };
-  $(".caption").oninput = count; count();
+  // Instagram's limits, checked live (rules.js - the helper checks the same again)
+  const over = (n, max) => (n > max ? ` class="over"` : "");
+  const count = () => {
+    const type = $(".ptype").value, r = checkPost({ type, caption: $(".caption").value, firstComment: $(".fcomment").value, altText: $(".alttext").value, hasPhoto: !picked.length || picked.some((p) => p.kind === "image") }), c = r.counts;
+    $(".ccount").innerHTML = type === "story" ? "Stories have no caption." : `<span${over(c.caption, LIMITS.caption)}>${c.caption}/${LIMITS.caption} characters</span> · <span${over(c.hashtags, LIMITS.hashtags)}>${c.hashtags}/${LIMITS.hashtags} hashtags</span> (caption + first comment) · <span${over(c.mentions, LIMITS.mentions)}>${c.mentions}/${LIMITS.mentions} @mentions</span>`;
+    $(".acount").innerHTML = `<span${over(c.alt, LIMITS.alt)}>${c.alt}/${LIMITS.alt} characters</span> · required for photos · short and clear works best`;
+    $(".fccount").innerHTML = c.comment ? `<span${over(c.comment, LIMITS.comment)}>${c.comment}/${LIMITS.comment} characters</span>` : "";
+    $(".verr").innerHTML = r.errors.length ? `<ul>${r.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : "";
+    $(".sched").disabled = $(".now").disabled = r.errors.length > 0;
+    return r;
+  };
+  for (const k of [".caption", ".alttext", ".fcomment"]) $(k).addEventListener("input", count);
+  count();
 
   // picking media
   const drawPicked = () => {
     $(".picked").innerHTML = picked.map((p, i) => `<div class="pk">${p.kind === "video" ? `<video src="${p.url}#t=0.5" muted playsinline></video>` : `<img src="${p.url}">`}<button class="x" data-i="${i}">×</button>${p.warn ? `<div class="hint" style="color:var(--warn)">${esc(p.warn)}</div>` : ""}</div>`).join("");
     $(".picked").querySelectorAll(".x").forEach((b) => (b.onclick = () => { picked.splice(+b.dataset.i, 1); drawPicked(); }));
+    count();
   };
   async function addFiles(files) {
     for (const f of files) { try { const p = await prepare(f); picked.push({ ...p, name: f.name, url: URL.createObjectURL(f) }); } catch (e) { alert(`${f.name}: ${e.message}`); } }
@@ -228,6 +242,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     const type = $(".ptype").value, caption = $(".caption").value;
     let pq; try { pq = profiles.q(); } catch (e) { return alert(e.message); }
     if (!picked.length) return alert("Add a photo or video first.");
+    const chk = count(); if (chk.errors.length) return alert(chk.errors.join("\n"));
     const when = now ? null : new Date($(".when").value);
     if (!now && (isNaN(when) || when < Date.now() - 60e3)) return alert("Pick a time in the future (or use Post now).");
     const who = profiles.current();
@@ -243,7 +258,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     } catch (e) { st("Error: " + e.message); }
     $(".sched").disabled = $(".now").disabled = false;
   }
-  const altShow = () => { $(".alttext").hidden = !["image", "carousel"].includes($(".ptype").value); };   // Instagram: alt text for photos only
+  const altShow = () => { $(".altbox").hidden = !needsAlt($(".ptype").value); count(); };   // Instagram: alt text for photos only
   $(".ptype").addEventListener("change", altShow); altShow();
   $(".sched").onclick = () => submit(false);
   $(".now").onclick = () => submit(true);
@@ -309,7 +324,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
         if (hashFirst && caption) { const s = splitTags(caption); caption = s.text; first = s.tags; }
         plan.push({ prep, url: URL.createObjectURL(clean), when: slots[i], caption, first, story, type: prep.kind === "video" ? "reel" : "image" });
       }
-      drawPlan(); apSt(`Plan ready: ${plan.length} post${plan.length > 1 ? "s" : ""}. Check the times and captions, then tap Schedule all.`);
+      drawPlan(); apSt(`Plan ready: ${plan.length} post${plan.length > 1 ? "s" : ""}. Write the alt text for each photo, check times and captions, then tap Schedule all.`);
       $(".ap-go").hidden = !plan.length;
     } catch (e) { apSt("Error: " + e.message); }
     $(".ap-make").disabled = false;
@@ -322,7 +337,8 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
           <div class="hint">${p.type === "reel" ? "Reel" : "Photo post"}${p.story ? " + Story" : ""}${p.prep.warn ? ` · <span style="color:var(--warn)">${esc(p.prep.warn)}</span>` : ""}</div>
           <textarea class="inp apc" rows="2" placeholder="Caption">${esc(p.caption)}</textarea>
           <textarea class="inp apf" rows="1" placeholder="First comment (hashtags)">${esc(p.first)}</textarea>
-          ${p.type === "image" ? `<textarea class="inp apa" rows="1" maxlength="1000" placeholder="Alt text (optional)">${esc(p.alt || "")}</textarea>` : ""}
+          ${p.type === "image" ? `<textarea class="inp apa" rows="1" placeholder="Alt text (required) - describe the photo">${esc(p.alt || "")}</textarea>` : ""}
+          <div class="hint apcount"></div><div class="verr aperr"></div>
         </div></div>`).join("");
     $(".ap-list").querySelectorAll(".aprow").forEach((row) => {
       const p = plan[+row.dataset.i];
@@ -330,13 +346,28 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
       row.querySelector(".apc").oninput = (e) => (p.caption = e.target.value);
       row.querySelector(".apf").oninput = (e) => (p.first = e.target.value);
       if (row.querySelector(".apa")) row.querySelector(".apa").oninput = (e) => (p.alt = e.target.value);
+      for (const t of row.querySelectorAll("textarea")) t.addEventListener("input", checkPlan);
       row.querySelector(".apx").onclick = () => { plan.splice(+row.dataset.i, 1); drawPlan(); $(".ap-go").hidden = !plan.length; };
     });
-    $(".ap-go").textContent = `Schedule all ${plan.length}`;
+    checkPlan();
+  }
+  function checkPlan() {
+    let bad = 0;
+    $(".ap-list").querySelectorAll(".aprow").forEach((row) => {
+      const p = plan[+row.dataset.i], r = checkPost({ type: p.type, caption: p.caption, firstComment: p.first, altText: p.alt });
+      const c = r.counts;
+      row.querySelector(".apcount").innerHTML = `${c.caption}/${LIMITS.caption} characters · ${c.hashtags}/${LIMITS.hashtags} hashtags · ${c.mentions}/${LIMITS.mentions} @mentions${p.type === "image" ? ` · alt ${c.alt}/${LIMITS.alt}` : ""}`;
+      row.querySelector(".aperr").innerHTML = r.errors.length ? `<ul>${r.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : "";
+      if (r.errors.length) bad++;
+    });
+    $(".ap-go").disabled = bad > 0;
+    $(".ap-go").textContent = bad ? `Fix ${bad} post${bad > 1 ? "s" : ""} first` : `Schedule all ${plan.length}`;
   }
   $(".ap-go").onclick = async () => {
     let pq; try { pq = profiles.q(); } catch (e) { return alert(e.message); }
     if (plan.some((p) => !p.when || isNaN(p.when) || p.when < Date.now())) return alert("Every post needs a time in the future.");
+    const bad = plan.map((p, i) => [i + 1, checkPost({ type: p.type, caption: p.caption, firstComment: p.first, altText: p.alt }).errors]).filter((x) => x[1].length);
+    if (bad.length) return alert(bad.map(([i, e]) => `Post ${i}: ${e.join(" ")}`).join("\n"));
     if (!confirm(`Schedule ${plan.length} post${plan.length > 1 ? "s" : ""} on @${profiles.current().username}?`)) return;
     $(".ap-go").disabled = true;
     try {
