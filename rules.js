@@ -12,7 +12,8 @@ export const mentions = (s) => String(s || "").match(/(?<![\w.])@[A-Za-z0-9._]{1
 export const needsAlt = (type) => type === "image" || type === "carousel";
 
 // -> { errors: [..], counts: {...} }   (empty errors = OK to post)
-export function checkPost({ type, caption = "", firstComment = "", altText = "", hasPhoto = true }) {
+// carousels: one alt text PER PHOTO (altTexts[i] for media item i; videos need none)
+export function checkPost({ type, caption = "", firstComment = "", altText = "", hasPhoto = true, altTexts = null, kinds = null }) {
   const errors = [], c = String(caption || ""), f = String(firstComment || ""), a = String(altText || "").trim();
   const counts = { caption: chars(c), hashtags: hashtags(c).length + hashtags(f).length, mentions: mentions(c).length, alt: chars(a), comment: chars(f) };
   if (type !== "story") {
@@ -20,6 +21,17 @@ export function checkPost({ type, caption = "", firstComment = "", altText = "",
     if (counts.hashtags > LIMITS.hashtags) errors.push(`${counts.hashtags} hashtags in caption + first comment - Instagram allows ${LIMITS.hashtags} in total.`);
     if (counts.mentions > LIMITS.mentions) errors.push(`${counts.mentions} @mentions in the caption - Instagram allows ${LIMITS.mentions}.`);
     if (counts.comment > LIMITS.comment) errors.push(`First comment is ${counts.comment} characters - Instagram allows ${LIMITS.comment}.`);
+  }
+  if (type === "carousel" && Array.isArray(kinds)) {
+    kinds.forEach((k, i) => {
+      if (k !== "image") return;
+      const t = String((altTexts || [])[i] || "").trim(), n = chars(t);
+      if (!t) errors.push(`Photo ${i + 1}: alt text is required.`);
+      else if (!/[\p{L}\p{N}]/u.test(t)) errors.push(`Photo ${i + 1}: alt text must describe the photo in words.`);
+      if (n > LIMITS.alt) errors.push(`Photo ${i + 1}: alt text is ${n} characters - Instagram allows ${LIMITS.alt}.`);
+      counts.alt = Math.max(counts.alt || 0, n);
+    });
+    return { errors, counts };
   }
   if (needsAlt(type) && hasPhoto) {
     if (!a) errors.push("Alt text is required for photo and carousel posts.");

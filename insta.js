@@ -157,6 +157,12 @@ const whoLine = (menu) => {
 // ---------------------------------------------------------------- Schedule tab
 export function setupSchedule(root, getCleaned, menu, tools = {}) {
   root.innerHTML = `<div class="who-slot"></div><div class="sched-body">
+  <div class="card pcal">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b>📅 Post calendar</b>
+      <div class="seg2"><button data-v="week">Weekly</button><button data-v="month">Monthly</button></div></div>
+    <div class="calgrid"></div>
+    <div class="calday"></div>
+  </div>
   <div class="card aplan">
     <b>⚡ Auto-plan my week</b>
     <div class="hint" style="margin:4px 0 8px">Pick photos/videos once. The app removes hidden tags & logos, applies your filter, adds a caption from your saved captions, and schedules them at your best times.</div>
@@ -181,6 +187,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     </div>
     <div class="row"><button class="btn small from-clean">+ From cleaned results</button><button class="btn small from-phone">+ From phone</button><input type="file" class="pick" multiple accept="image/*,video/*" hidden></div>
     <div class="picked"></div>
+    <div class="pkalts"></div>
     <textarea class="inp caption" rows="5" placeholder="Caption... #hashtags"></textarea>
     <div class="hint ccount"></div>
     <div class="row"><select class="inp saved"><option value="">Saved captions & hashtag sets...</option></select><button class="btn small save-cap">Save this caption</button></div>
@@ -209,7 +216,10 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
   // Instagram's limits, checked live (rules.js - the helper checks the same again)
   const over = (n, max) => (n > max ? ` class="over"` : "");
   const count = () => {
-    const type = $(".ptype").value, r = checkPost({ type, caption: $(".caption").value, firstComment: $(".fcomment").value, altText: $(".alttext").value, hasPhoto: !picked.length || picked.some((p) => p.kind === "image") }), c = r.counts;
+    const type = $(".ptype").value, car = type === "carousel";
+    const r = checkPost({ type, caption: $(".caption").value, firstComment: $(".fcomment").value, altText: $(".alttext").value, hasPhoto: !picked.length || picked.some((p) => p.kind === "image"),
+      kinds: car && picked.length ? picked.map((p) => p.kind) : null, altTexts: car ? picked.map((p) => p.alt || "") : null }), c = r.counts;
+    $(".pkalts").querySelectorAll(".pkc").forEach((el) => { const n = [...String(picked[+el.dataset.i].alt || "").trim()].length; el.innerHTML = `<span${over(n, LIMITS.alt)}>${n}/${LIMITS.alt} characters</span>`; });
     $(".ccount").innerHTML = type === "story" ? "Stories have no caption." : `<span${over(c.caption, LIMITS.caption)}>${c.caption}/${LIMITS.caption} characters</span> · <span${over(c.hashtags, LIMITS.hashtags)}>${c.hashtags}/${LIMITS.hashtags} hashtags</span> (caption + first comment) · <span${over(c.mentions, LIMITS.mentions)}>${c.mentions}/${LIMITS.mentions} @mentions</span>`;
     $(".acount").innerHTML = `<span${over(c.alt, LIMITS.alt)}>${c.alt}/${LIMITS.alt} characters</span> · required for photos · short and clear works best`;
     $(".fccount").innerHTML = c.comment ? `<span${over(c.comment, LIMITS.comment)}>${c.comment}/${LIMITS.comment} characters</span>` : "";
@@ -224,7 +234,16 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
   const drawPicked = () => {
     $(".picked").innerHTML = picked.map((p, i) => `<div class="pk">${p.kind === "video" ? `<video src="${p.url}#t=0.5" muted playsinline></video>` : `<img src="${p.url}">`}<button class="x" data-i="${i}">×</button>${p.warn ? `<div class="hint" style="color:var(--warn)">${esc(p.warn)}</div>` : ""}</div>`).join("");
     $(".picked").querySelectorAll(".x").forEach((b) => (b.onclick = () => { picked.splice(+b.dataset.i, 1); drawPicked(); }));
-    count();
+    drawAlts(); count();
+  };
+  // carousel: every photo gets its own alt text (Instagram supports one per photo; captions stay one per post)
+  const drawAlts = () => {
+    const car = $(".ptype").value === "carousel";
+    $(".pkalts").innerHTML = car && picked.length ? `<div class="hint" style="margin:6px 2px">Alt text for each photo (required):</div>` + picked.map((p, i) => `<div class="pkalt">
+        ${p.kind === "video" ? `<video src="${p.url}#t=0.5" muted playsinline></video>` : `<img src="${p.url}" alt="">`}
+        ${p.kind === "video" ? `<div class="hint" style="flex:1">${i + 1}. Video - no alt text needed</div>` : `<div style="flex:1;min-width:0"><textarea class="inp pka" data-i="${i}" rows="2" placeholder="${i + 1}. Describe this photo">${esc(p.alt || "")}</textarea><div class="hint pkc" data-i="${i}"></div></div>`}
+      </div>`).join("") : "";
+    $(".pkalts").querySelectorAll(".pka").forEach((t) => t.addEventListener("input", () => { picked[+t.dataset.i].alt = t.value; count(); }));
   };
   async function addFiles(files) {
     for (const f of files) { try { const p = await prepare(f); picked.push({ ...p, name: f.name, url: URL.createObjectURL(f) }); } catch (e) { alert(`${f.name}: ${e.message}`); } }
@@ -252,13 +271,13 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
       const media = [];
       for (let i = 0; i < picked.length; i++) { st(`Uploading ${i + 1}/${picked.length}...`); media.push(await api("POST", "/api/media", undefined, { blob: picked[i].blob, type: picked[i].type })); }
       st("Scheduling...");
-      await api("POST", "/api/posts", { profile: pq.split("=")[1], type, media, caption, publishAt: now ? undefined : when.toISOString(), firstComment: $(".fcomment").value, alsoStory: $(".alsostory").checked, altText: ["image", "carousel"].includes(type) ? $(".alttext").value : "" });
+      await api("POST", "/api/posts", { profile: pq.split("=")[1], type, media, caption, publishAt: now ? undefined : when.toISOString(), firstComment: $(".fcomment").value, alsoStory: $(".alsostory").checked, altText: type === "image" ? $(".alttext").value : "", altTexts: type === "carousel" ? picked.map((p) => (p.kind === "image" ? p.alt || "" : "")) : undefined });
       st(now ? `Sent - it will appear on @${who.username} within a few minutes.` : `Scheduled for ${when.toLocaleString()} on @${who.username}.`);
       picked = []; drawPicked(); $(".caption").value = ""; $(".fcomment").value = ""; $(".alttext").value = ""; $(".alsostory").checked = false; count(); list();
     } catch (e) { st("Error: " + e.message); }
     $(".sched").disabled = $(".now").disabled = false;
   }
-  const altShow = () => { $(".altbox").hidden = !needsAlt($(".ptype").value); count(); };   // Instagram: alt text for photos only
+  const altShow = () => { $(".altbox").hidden = $(".ptype").value !== "image"; drawAlts(); count(); };   // photo: one box; carousel: one per photo
   $(".ptype").addEventListener("change", altShow); altShow();
   $(".sched").onclick = () => submit(false);
   $(".now").onclick = () => submit(true);
@@ -381,7 +400,41 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     $(".ap-go").disabled = false;
   };
 
-  let schedPager = null;
+  let schedPager = null, calPosts = [], calSel = null;
+  // ---------------------------------------------------------------- post calendar
+  // Weekly = today + next 6 days, Monthly = today + next 29 days. Only today and future dates.
+  // ✓ green = a post is scheduled that day, ✕ red = nothing scheduled yet. Tap a day to see / plan it.
+  const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  function drawCal() {
+    const view = localStorage.getItem("aitr.calView") || "week", days = view === "month" ? 30 : 7;
+    root.querySelectorAll(".seg2 button").forEach((b) => b.classList.toggle("on", b.dataset.v === view));
+    const by = {};
+    for (const p of calPosts) if (p.status === "scheduled" || p.status === "processing") { const k = dayKey(new Date(p.publishAt)); (by[k] ||= []).push(p); }
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    const cells = Array.from({ length: days }, (_, i) => new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() + i));
+    const wd = (d) => d.toLocaleDateString([], { weekday: "short" }), mo = (d) => d.toLocaleDateString([], { month: "short" });
+    $(".calgrid").className = `calgrid ${view}`;
+    $(".calgrid").innerHTML = cells.map((d, i) => {
+      const k = dayKey(d), n = (by[k] || []).length, first = i === 0 || d.getDate() === 1;
+      return `<button class="calc${n ? " has" : " none"}${calSel === k ? " sel" : ""}" data-k="${k}" data-t="${d.getTime()}" aria-label="${d.toDateString()}: ${n ? n + " scheduled" : "nothing scheduled"}">
+        <span class="cwd">${i === 0 ? "Today" : wd(d)}</span><span class="cdn">${d.getDate()}${first ? ` <small>${mo(d)}</small>` : ""}</span>
+        <span class="cmk">${n ? `✓${n > 1 ? n : ""}` : "✕"}</span></button>`;
+    }).join("");
+    $(".calgrid").querySelectorAll(".calc").forEach((b) => (b.onclick = () => { calSel = calSel === b.dataset.k ? null : b.dataset.k; drawCal(); }));
+    const sel = cells.find((d) => dayKey(d) === calSel);
+    if (!sel) { $(".calday").innerHTML = ""; return; }
+    const list = (by[calSel] || []).sort((a, b) => a.publishAt - b.publishAt);
+    $(".calday").innerHTML = `<div class="hint" style="margin:8px 2px 4px"><b>${sel.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</b></div>
+      ${list.map((p) => `<div class="drow"><b>${new Date(p.publishAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])}</b><span class="hint">${esc((p.caption || "").slice(0, 60))}</span></div>`).join("") || `<div class="hint">Nothing scheduled this day.</div>`}
+      <button class="btn small calplan" style="margin-top:6px">+ Plan a post this day</button>`;
+    $(".calplan").onclick = () => {
+      const w = new Date($(".when").value || Date.now()), d = new Date(sel); d.setHours(w.getHours() || 19, w.getMinutes(), 0, 0);
+      if (d < Date.now() + 5 * 6e4) d.setTime(Date.now() + 60 * 6e4);
+      $(".when").value = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+      root.querySelector(".ptype").scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+  }
+  root.querySelectorAll(".seg2 button").forEach((b) => (b.onclick = () => { localStorage.setItem("aitr.calView", b.dataset.v); drawCal(); }));
   const LABEL = { scheduled: ["Scheduled", "var(--accent)"], processing: ["Posting...", "var(--warn)"], published: ["Posted ✓", "var(--ok)"], failed: ["Failed", "var(--bad)"], cancelled: ["Cancelled", "var(--muted)"] };
   async function list() {
     const c = profiles.current();
@@ -392,6 +445,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     apInfo();
     try {
       const posts = await api("GET", `/api/posts?${profiles.q()}`);
+      calPosts = posts; drawCal();
       const up = posts.filter((p) => p.status === "scheduled" || p.status === "processing").sort((a, b) => a.publishAt - b.publishAt);
       const rest = posts.filter((p) => !up.includes(p)).sort((a, b) => (b.publishedAt || b.publishAt) - (a.publishedAt || a.publishAt));
       const all = [...up, ...rest];
