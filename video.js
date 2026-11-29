@@ -136,12 +136,14 @@ async function copyWithoutReencode(input, onProgress) {
 }
 
 // ------------------------------------------------------------------ the full clean
-export async function cleanVideo(file, boxes, brand, upscale, onProgress, templates) {
+import { applyFilter, filterById } from "./filters.js";
+
+export async function cleanVideo(file, boxes, brand, upscale, onProgress, templates, filt = null) {
   const input = openInput(file), track = await input.getPrimaryVideoTrack();
   const w = track.displayWidth, h = track.displayHeight, duration = await input.computeDuration();
   const progress = (p, what) => onProgress && onProgress(p, what);
 
-  if (!boxes.length && upscale <= 1) {                   // metadata only: no quality loss
+  if (!boxes.length && upscale <= 1 && !filt) {          // metadata only: no quality loss
     return { blob: await copyWithoutReencode(input, progress), reencoded: false, w, h, learned: false };
   }
 
@@ -197,6 +199,7 @@ export async function cleanVideo(file, boxes, brand, upscale, onProgress, templa
   const output = newOutput();
   const canvas = new OffscreenCanvas(w, h), ctx = canvas.getContext("2d", { willReadFrequently: true });
   const big = upscale > 1 ? new OffscreenCanvas(ow, oh) : null, bctx = big ? big.getContext("2d") : null;
+  let frameNo = 0;                                     // grain changes every frame, like real film
   const conv = await Conversion.init({
     input, output, tags: () => ({}), showWarnings: false,
     video: {
@@ -209,7 +212,8 @@ export async function cleanVideo(file, boxes, brand, upscale, onProgress, templa
           const id = ctx.getImageData(cx0, cy0, cw, ch);
           ctx.putImageData(L.toImageData(fix(L.fromImageData(id)), id), cx0, cy0);
         }
-        if (brand) for (const b of boxes) drawTag(ctx, b);
+        if (filt) { const fd = ctx.getImageData(0, 0, canvas.width, canvas.height); applyFilter(fd, filt.id, filt.strength, ++frameNo); ctx.putImageData(fd, 0, 0); }
+        if (brand && boxes.length) for (const b of boxes) drawTag(ctx, b);
         if (!big) return canvas;
         bctx.putImageData(L.upscaleFrame(ctx.getImageData(0, 0, canvas.width, canvas.height), ow, oh), 0, 0);
         return big;
@@ -217,7 +221,7 @@ export async function cleanVideo(file, boxes, brand, upscale, onProgress, templa
     },
   });
   if (!conv.isValid) throw new Error("This phone can't re-encode this video (" + conv.discardedTracks.map((t) => t.reason).join(", ") + ").");
-  const label = boxes.length ? (upscale > 1 ? "Removing logo, upscaling & re-encoding" : "Removing logo & re-encoding") + (fix ? " (pass 2 of 2)" : "") : "Upscaling & re-encoding";
+  const label = boxes.length ? (upscale > 1 ? "Removing logo, upscaling & re-encoding" : "Removing logo & re-encoding") + (fix ? " (pass 2 of 2)" : "") : upscale > 1 ? "Upscaling & re-encoding" : `Applying filter ${filterById(filt.id).name} & re-encoding`;
   conv.onProgress = (p) => progress(p, label);
   await conv.execute();
   return { blob: finish(output), reencoded: true, w: ow, h: oh, learned };

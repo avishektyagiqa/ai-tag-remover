@@ -3,6 +3,7 @@ import * as M from "./meta.js";
 import * as L from "./logo.js";
 import { analyzeVideo, cleanVideo, videoMetadata } from "./video.js";
 import { loadBrand, drawTag } from "./tag.js";
+import { FILTERS, applyFilter, filterById } from "./filters.js";
 import { setupSchedule, setupComments, setupMessages, setupAuto, setupProfileMenu } from "./insta.js";
 
 const cleaned = [];          // cleaned files from this session -> "From cleaned results" in the Schedule tab
@@ -66,6 +67,66 @@ document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
   if (tabHooks[b.dataset.page]) tabHooks[b.dataset.page]();
 }));
 
+// ---------------------------------------------------------------- filter picker (before / after)
+// One filter for the whole batch (saved on the phone). Preview = the first photo/video you added.
+const FKEY = (kind) => `aitr.filter.${kind}`;
+const getFilter = (kind) => { try { return { id: "none", strength: 1, ...JSON.parse(localStorage.getItem(FKEY(kind)) || "{}") }; } catch (e) { return { id: "none", strength: 1 }; } };
+const filterLabel = (f) => f.id === "none" ? "Original (no filter)" : `${filterById(f.id).name}${f.strength < 1 ? ` ${Math.round(f.strength * 100)}%` : ""}`;
+function scaled(src, max) {           // src: ImageBitmap | HTMLVideoElement | canvas -> small canvas
+  const w = src.videoWidth || src.width, h = src.videoHeight || src.height, k = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  c.getContext("2d").drawImage(src, 0, 0, c.width, c.height); return c;
+}
+function filtered(base, id, strength, seed = 3) {
+  const c = document.createElement("canvas"); c.width = base.width; c.height = base.height;
+  const g = c.getContext("2d"), d = base.getContext("2d").getImageData(0, 0, base.width, base.height);
+  applyFilter(d, id, strength, seed); g.putImageData(d, 0, 0); return c;
+}
+async function openFilterSheet(kind, source, onDone) {
+  let cur = getFilter(kind);
+  const sh = document.createElement("div"); sh.className = "sheet";
+  sh.innerHTML = `<div class="sheet-box fbox">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b>Filter for all ${kind === "images" ? "photos" : "videos"}</b><button class="btn small primary fdone">Done</button></div>
+    <div class="fcmp">${source ? `<canvas class="fafter"></canvas><canvas class="fbefore"></canvas><div class="fline"><span></span></div><span class="flab l">Before</span><span class="flab r">After</span>` : `<p class="hint" style="padding:30px 10px;text-align:center">Add a ${kind === "images" ? "photo" : "video"} above to see the before / after preview.</p>`}</div>
+    ${source ? `<div class="hint" style="text-align:center;margin:4px 0 8px">Drag the line to compare before / after</div>` : ""}
+    <label class="hint" style="display:flex;align-items:center;gap:10px">Strength <input type="range" class="fstr" min="10" max="100" step="5" style="flex:1"> <span class="fpct"></span></label>
+    <div class="fgroup">Your favourites</div><div class="fstrip fav"></div>
+    <div class="fgroup">Classic</div><div class="fstrip classic"></div>
+    <p class="hint" style="margin-top:8px">Fade, Fade Warm, Fade Cool, Graphite, Gritty and Tokyo are recreations of Instagram's look (Instagram doesn't share its exact settings). Classic filters are based on CSSgram (MIT licence).</p>
+  </div>`;
+  document.body.appendChild(sh);
+  const $ = (s) => sh.querySelector(s);
+  const base = source ? scaled(source, 900) : null, thumbBase = source ? scaled(source, 110) : null;
+  let split = 0.5;
+  const draw = () => {
+    if (!base) return;
+    const after = $(".fafter"), before = $(".fbefore");
+    for (const c of [after, before]) { c.width = base.width; c.height = base.height; }
+    after.getContext("2d").drawImage(filtered(base, cur.id, cur.strength), 0, 0);
+    before.getContext("2d").drawImage(base, 0, 0);
+    place();
+  };
+  const place = () => { if (!base) return; $(".fbefore").style.clipPath = `inset(0 ${100 - split * 100}% 0 0)`; $(".fline").style.left = `${split * 100}%`; };
+  if (base) {
+    const box = $(".fcmp");
+    const move = (e) => { const r = box.getBoundingClientRect(); split = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); place(); };
+    box.onpointerdown = (e) => { box.setPointerCapture(e.pointerId); move(e); box.onpointermove = move; };
+    box.onpointerup = () => { box.onpointermove = null; };
+  }
+  const strip = (group) => FILTERS.filter((f) => f.group === group).map((f) => `<button class="fth${f.id === cur.id ? " on" : ""}" data-id="${f.id}">${thumbBase ? `<canvas></canvas>` : `<span class="fnone"></span>`}<span>${esc(f.name)}</span></button>`).join("");
+  $(".fav").innerHTML = strip("fav"); $(".classic").innerHTML = strip("classic");
+  sh.querySelectorAll(".fth").forEach((b) => {
+    if (thumbBase) { const c = b.querySelector("canvas"), t = filtered(thumbBase, b.dataset.id, 1); c.width = t.width; c.height = t.height; c.getContext("2d").drawImage(t, 0, 0); }
+    b.onclick = () => { cur.id = b.dataset.id; sh.querySelectorAll(".fth").forEach((x) => x.classList.toggle("on", x === b)); draw(); };
+  });
+  const str = $(".fstr"); str.value = Math.round(cur.strength * 100); $(".fpct").textContent = str.value + "%";
+  str.oninput = () => { cur.strength = str.value / 100; $(".fpct").textContent = str.value + "%"; };
+  str.onchange = draw;
+  const close = () => { localStorage.setItem(FKEY(kind), JSON.stringify(cur)); sh.remove(); onDone && onDone(cur); };
+  $(".fdone").onclick = close; sh.onclick = (e) => { if (e.target === sh) close(); };
+  draw();
+}
+
 function setupPage(kind) {
   const root = document.getElementById("page-" + kind);
   root.appendChild(document.getElementById("tpl").content.cloneNode(true));
@@ -76,6 +137,17 @@ function setupPage(kind) {
   $(".pick").textContent = kind === "images" ? "Choose photos" : "Choose videos";
   const input = $("input"); input.accept = kind === "images" ? "image/jpeg,image/png,image/webp" : "video/*";
   let items = [];
+  const fbtn = $(".fpick"), showF = () => { fbtn.textContent = filterLabel(getFilter(kind)); };
+  showF();
+  fbtn.onclick = async (e) => {
+    e.preventDefault();
+    let src = null;
+    try {
+      if (items[0]) src = kind === "images" ? await createImageBitmap(items[0].file) : items[0].card.querySelector("video");
+      if (src && kind === "videos" && !src.videoWidth) src = null;
+    } catch (x) { src = null; }
+    openFilterSheet(kind, src, showF);
+  };
   $(".pick").onclick = () => input.click();
   input.onchange = () => { add([...input.files]); input.value = ""; };
   $(".go").onclick = () => clean().catch((e) => status("Error: " + e.message));
@@ -169,6 +241,7 @@ function setupPage(kind) {
   async function clean() {
     $(".go").disabled = true; $(".results").innerHTML = ""; const savedAll = [];
     const brand = $(".brand").checked, upscale = parseFloat($(".upscale").value);
+    const filt = getFilter(kind).id !== "none" ? getFilter(kind) : null;
     for (let i = 0; i < items.length; i++) {
       const it = items[i], pre = `${i + 1}/${items.length}: `;
       try {
@@ -176,13 +249,14 @@ function setupPage(kind) {
         if (kind === "images") {
           status(pre + "cleaning..."); await sleep(30);
           const ext = { jpeg: "jpg", png: "png", webp: "webp" }[it.format];
-          if (!it.boxes.length && upscale <= 1) { blob = new Blob([M.stripImage(it.bytes)]); note = "Picture untouched - identical quality"; name = `IMG_${stamp()}.${ext}`; }
+          if (!it.boxes.length && upscale <= 1 && !filt) { blob = new Blob([M.stripImage(it.bytes)]); note = "Picture untouched - identical quality"; name = `IMG_${stamp()}.${ext}`; }
           else {
             let im = { ...it.image, d: it.image.d.slice() };
             if (it.boxes.length) im = L.removeLogosFromPhoto(im, it.boxes, templates);
             const c = new OffscreenCanvas(im.w, im.h), ctx = c.getContext("2d");
             ctx.putImageData(L.toImageData(im), 0, 0);
-            if (brand) for (const b of it.boxes) drawTag(ctx, b);
+            if (filt) { status(pre + `filter ${filterById(filt.id).name}...`); await sleep(20); const fd = ctx.getImageData(0, 0, im.w, im.h); applyFilter(fd, filt.id, filt.strength); ctx.putImageData(fd, 0, 0); }
+            if (brand && it.boxes.length) for (const b of it.boxes) drawTag(ctx, b);
             let outCanvas = c;
             if (upscale > 1) {                // natural Lanczos + very gentle sharpening (same as the laptop)
               status(pre + "upscaling..."); await sleep(20);
@@ -193,14 +267,14 @@ function setupPage(kind) {
             const enc = await outCanvas.convertToBlob({ type, quality: type === "image/webp" ? 1 : 0.98 });
             const got = enc.type || type, out = new Uint8Array(await enc.arrayBuffer());
             blob = new Blob([M.stripImage(out)], { type: got });
-            note = [it.boxes.length ? "Logo removed" + (brand ? " + @avikaslife tag" : "") : "", upscale > 1 ? `upscaled ${upscale}x to ${outCanvas.width}x${outCanvas.height}` : ""].filter(Boolean).join(", ") + " - saved at max quality";
+            note = [it.boxes.length ? "Logo removed" + (brand ? " + @avikaslife tag" : "") : "", filt ? `filter ${filterLabel(filt)}` : "", upscale > 1 ? `upscaled ${upscale}x to ${outCanvas.width}x${outCanvas.height}` : ""].filter(Boolean).join(", ") + " - saved at max quality";
             name = `IMG_${stamp()}.${{ "image/png": "png", "image/webp": "webp" }[got] || "jpg"}`;
           }
         } else {
-          const r = await cleanVideo(it.file, it.boxes, brand, upscale, (p, what) => status(pre + what, p), templates);
+          const r = await cleanVideo(it.file, it.boxes, brand, upscale, (p, what) => status(pre + what, p), templates, filt);
           blob = r.blob; name = `VID_${stamp()}.mp4`;
           note = r.reencoded
-            ? [it.boxes.length ? `Logo removed${brand ? " + @avikaslife tag" : ""}` : "", upscale > 1 ? `upscaled ${upscale}x` : "", `re-encoded at very high quality, ${r.w}x${r.h}`].filter(Boolean).join(", ")
+            ? [it.boxes.length ? `Logo removed${brand ? " + @avikaslife tag" : ""}` : "", filt ? `filter ${filterLabel(filt)}` : "", upscale > 1 ? `upscaled ${upscale}x` : "", `re-encoded at very high quality, ${r.w}x${r.h}`].filter(Boolean).join(", ")
             : `Streams copied - identical quality, ${r.w}x${r.h}`;
           if (r.learned) note += ". Learned this logo - photos with it now get the exact removal too";
         }
@@ -214,8 +288,14 @@ function setupPage(kind) {
           <div class="body"><b>${esc(it.file.name)}</b><br><span class="tag ${left.length ? "bad" : "ok"}">${left.length ? "Still has: " + left.map((m) => m.marker).join(", ") : "Clean: no AI tags left"}</span>
           <div class="hint">${esc(note)} - ${fmt(it.file.size)} &rarr; ${fmt(blob.size)}<br>${saved.where ? `Saved to ${esc(saved.where)}/${esc(name)}` : `Ready: ${esc(name)}`}</div>
           ${leftMeta.length ? `<div class="hint">Remaining: ${esc(leftMeta.join("; "))}</div>` : `<div class="hint">No metadata left.</div>`}
-          <div class="row"><button class="btn small share">${saved.where ? "Share / Save to gallery" : "Save to Photos / Share"}</button></div></div>`;
+          <div class="row">${kind === "images" && filt ? `<button class="btn small cmp">Hold: before</button>` : ""}<button class="btn small share">${saved.where ? "Share / Save to gallery" : "Save to Photos / Share"}</button></div></div>`;
         div.querySelector(".share").onclick = () => shareFile(saved).catch((e) => alert(e.message));
+        const cmp = div.querySelector(".cmp");
+        if (cmp) {                       // press and hold to see the original
+          const th = div.querySelector(".thumb"), orig = URL.createObjectURL(it.file);
+          const on = (e) => { e.preventDefault(); th.src = orig; cmp.textContent = "Before"; }, off = () => { th.src = src; cmp.textContent = "Hold: before"; };
+          cmp.onpointerdown = on; cmp.onpointerup = off; cmp.onpointerleave = off; cmp.oncontextmenu = (e) => e.preventDefault();
+        }
         savedAll.push(saved); if (saved.file) cleaned.push(saved.file);
         $(".results").appendChild(div);
       } catch (e) {
@@ -236,7 +316,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "14";
+export const APP_VERSION = "15";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 if (!native() && "serviceWorker" in navigator) {

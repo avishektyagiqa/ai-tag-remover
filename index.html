@@ -133,6 +133,21 @@
   .segs button.on { background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; }
   .segs .n { opacity:.85; }
   .athumb { width:46px; height:46px; border-radius:10px; object-fit:cover; flex-shrink:0; background:#000; }
+  .fbox { max-height:92vh; }
+  .fcmp { position:relative; margin:10px 0 2px; border-radius:14px; overflow:hidden; background:#000; touch-action:none; user-select:none; }
+  .fcmp canvas { display:block; width:100%; height:auto; }
+  .fcmp .fbefore { position:absolute; inset:0; }
+  .fline { position:absolute; top:0; bottom:0; width:2px; background:#fff; transform:translateX(-1px); pointer-events:none; box-shadow:0 0 6px rgba(0,0,0,.6); }
+  .fline span { position:absolute; top:50%; left:50%; width:28px; height:28px; margin:-14px 0 0 -14px; border-radius:50%; background:#fff; box-shadow:0 1px 6px rgba(0,0,0,.5); }
+  .flab { position:absolute; top:8px; font-size:11px; font-weight:700; background:rgba(0,0,0,.55); color:#fff; padding:3px 8px; border-radius:10px; pointer-events:none; }
+  .flab.l { left:8px; } .flab.r { right:8px; }
+  .fgroup { font-size:13px; font-weight:700; color:var(--muted); margin:12px 2px 6px; }
+  .fstrip { display:flex; gap:10px; overflow-x:auto; padding-bottom:6px; }
+  .fstrip::-webkit-scrollbar { display:none; }
+  .fth { flex-shrink:0; width:76px; background:none; border:0; color:var(--text); font-size:11px; font-weight:600; padding:0; display:flex; flex-direction:column; align-items:center; gap:5px; }
+  .fth canvas, .fth .fnone { width:72px; height:72px; object-fit:cover; border-radius:12px; border:2px solid transparent; background:var(--panel2); }
+  .fth.on canvas, .fth.on .fnone { border-color:var(--accent); }
+  .fth.on span { color:var(--accent); }
   .rm-btn { background:none; border:0; color:var(--muted); font-size:12px; padding:4px 2px; margin:2px 0 0; text-decoration:underline; }
   .reply-line { margin:8px 0 2px; padding:8px 10px; background:var(--panel2); border-radius:10px; font-size:14px; }
   .aitem .rtext { margin-top:8px; }
@@ -203,6 +218,7 @@
       <option value="1.5">1.5x natural</option>
       <option value="2">2x natural</option>
     </select></label>
+    <label>Filter <button type="button" class="btn small fpick"></button></label>
     <label>Add @avikaslife tag over removed logos <input type="checkbox" class="brand" checked></label>
   </div>
   <p class="hint" style="margin:0 2px 12px">Known logos are found automatically (red box). Drag a box with your finger over any other logo. No box = picture untouched, only hidden tags removed.</p>
