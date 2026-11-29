@@ -4,6 +4,11 @@
 import { suggest, remember, learn, loadStyle, styleSummary, classify } from "./replies.js";
 import { checkPost, needsAlt, LIMITS } from "./rules.js";
 const safeUrl = (u) => (/^https:\/\//i.test(String(u || "")) ? esc(u) : "#");   // only real web links (never javascript: etc.)
+// dates are always shown day/month/year, e.g. 30/11/2026, 7:30 AM
+const p2 = (n) => String(n).padStart(2, "0");
+export const fmtD = (d) => (d = new Date(d), isNaN(d) ? "" : `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`);
+const fmtT = (d) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+export const fmtDT = (d) => (isNaN(new Date(d)) ? "" : `${fmtD(d)}, ${fmtT(d)}`);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const LS = { url: "aitr.helperUrl", key: "aitr.appKey", profile: "aitr.profile", captions: "aitr.captions", used: "aitr.usedReplies" };
 const cfg = () => ({ url: (localStorage.getItem(LS.url) || "").replace(/\/+$/, ""), key: localStorage.getItem(LS.key) || "" });
@@ -179,7 +184,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     <div class="hint" style="margin:4px 0 8px">You add everything yourself. Hidden tags & logos are removed automatically from the photos/videos you add.</div>
     <div class="opts">
       <label>Post type <select class="ptype"><option value="image">Photo post</option><option value="carousel">Carousel (2-10, 1st = cover)</option><option value="reel">Reel</option><option value="story">Story</option></select></label>
-      <label style="flex-wrap:wrap">Schedule time <input class="inp when" type="datetime-local" style="width:100%;margin:6px 0 0"></label>
+      <label style="flex-wrap:wrap">Schedule time <input class="inp when" type="datetime-local" style="width:100%;margin:6px 0 0"><span class="hint whenx" style="width:100%;margin-top:4px"></span></label>
       <label>Filter <button type="button" class="btn small fbtn">Original</button></label>
       <label class="storyrow">Also share as a Story <input type="checkbox" class="alsostory" checked></label>
     </div>
@@ -212,7 +217,9 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
   const st = (t) => ($(".s-status").textContent = t || "");
   const local = (d) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
   const defaultWhen = () => { const d = new Date(); d.setHours(7, 30, 0, 0); if (d < Date.now() + 10 * 6e4) d.setDate(d.getDate() + 1); return d; };   // next 7:30 AM
-  $(".when").value = local(defaultWhen());
+  const whenx = () => { const d = new Date($(".when").value); $(".whenx").textContent = isNaN(d) ? "" : `Posts on ${d.toLocaleDateString("en-GB", { weekday: "long" })}, ${fmtDT(d)}`; };
+  $(".when").addEventListener("input", whenx); $(".when").addEventListener("change", whenx);
+  $(".when").value = local(defaultWhen()); whenx();
   const type = () => $(".ptype").value;
 
   // captions
@@ -299,7 +306,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
       <div class="row"><button class="btn small pvorig">Hold: original</button></div>
       <div class="pvcap">${who ? `<b>@${esc(who.username)}</b> ` : ""}${t === "story" ? `<span class="hint">Story - no caption</span>` : esc($(".caption").value) || `<span class="hint">(no caption)</span>`}</div>
       ${t !== "story" && $(".fcomment").value.trim() ? `<div class="hint">First comment: ${esc($(".fcomment").value)}</div>` : ""}
-      <div class="hint" style="margin-top:6px">📅 ${isNaN(when) ? "No time set" : when.toLocaleString()}${t !== "story" && $(".alsostory").checked ? " · also shared as a Story" : ""}</div>
+      <div class="hint" style="margin-top:6px">📅 ${isNaN(when) ? "No time set" : fmtDT(when)}${t !== "story" && $(".alsostory").checked ? " · also shared as a Story" : ""}</div>
       ${items.map((it, i) => it.report ? `<div class="hint">${items.length > 1 ? `${i + 1}: ` : ""}${it.report.left.length ? "⚠ still has AI tags" : "✓ no AI tags"} · ${it.report.logos ? "logo replaced by @avikaslife" : "no logo"}</div>` : "").join("")}
     </div>`;
     document.body.appendChild(sh);
@@ -368,7 +375,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     if (!now && (isNaN(when) || when < Date.now() - 60e3)) return alert("Pick a schedule time in the future (or use Post now).");
     const who = profiles.current(), story = t !== "story" && $(".alsostory").checked;
     const what = `${t === "image" ? "photo post" : t === "carousel" ? `${items.length}-item carousel` : t}${story ? " + Story" : ""}`;
-    if (!confirm(now ? `Post this ${what} now on @${who.username}?` : `Schedule this ${what} on @${who.username} for ${when.toLocaleString()}?`)) return;
+    if (!confirm(now ? `Post this ${what} now on @${who.username}?` : `Schedule this ${what} on @${who.username} for ${fmtDT(when)}?`)) return;
     busy = true; count();
     try {
       const media = [];
@@ -376,9 +383,9 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
       st("Scheduling...");
       await api("POST", "/api/posts", { profile: pq.split("=")[1], type: t, media, caption, publishAt: now ? undefined : when.toISOString(), firstComment: first, alsoStory: story,
         altText: t === "image" ? items[0].alt || "" : "", altTexts: t === "carousel" ? items.map((it) => (it.prep.kind === "image" ? it.alt || "" : "")) : undefined });
-      st(now ? `Sent - it will appear on @${who.username} within a few minutes.` : `Scheduled for ${when.toLocaleString()} on @${who.username} ✓ - see the calendar above.`);
+      st(now ? `Sent - it will appear on @${who.username} within a few minutes.` : `Scheduled for ${fmtDT(when)} on @${who.username} ✓ - see the calendar above.`);
       items.forEach((it) => { URL.revokeObjectURL(it.url); if (it.srcUrl) URL.revokeObjectURL(it.srcUrl); }); items = [];
-      $(".caption").value = ""; $(".fcomment").value = ""; $(".alsostory").checked = true; $(".when").value = local(defaultWhen());
+      $(".caption").value = ""; $(".fcomment").value = ""; $(".alsostory").checked = true; $(".when").value = local(defaultWhen()); whenx();
       $(".ptype").value = "image"; if (tools.resetPlanFilter) tools.resetPlanFilter(); showF();      // next post starts fresh: Photo post, Original
       list();
     } catch (e) { st("Error: " + e.message); }
@@ -414,7 +421,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     const sel = cells.find((d) => dayKey(d) === calSel);
     if (!sel) { $(".calday").innerHTML = ""; return; }
     const list = (by[calSel] || []).sort((a, b) => a.publishAt - b.publishAt);
-    $(".calday").innerHTML = `<div class="hint" style="margin:8px 2px 4px"><b>${sel.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</b></div>
+    $(".calday").innerHTML = `<div class="hint" style="margin:8px 2px 4px"><b>${sel.toLocaleDateString("en-GB", { weekday: "long" })}, ${fmtD(sel)}</b></div>
       ${list.map((p) => `<div class="drow"><b>${new Date(p.publishAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])}</b><span class="hint">${esc((p.caption || "").slice(0, 60))}</span></div>`).join("") || `<div class="hint">Nothing scheduled this day.</div>`}
       <button class="btn small calplan" style="margin-top:6px">+ Plan a post this day</button>`;
     $(".calplan").onclick = () => {
@@ -425,6 +432,76 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     };
   }
   root.querySelectorAll(".seg2 button").forEach((b) => (b.onclick = () => { localStorage.setItem("aitr.calView", b.dataset.v); drawCal(); }));
+  // the photos/videos of a post that is still waiting (served by your helper until it is posted)
+  const murl = (m) => `${cfg().url}/m/${encodeURIComponent(m.id)}.${encodeURIComponent(m.ext)}`;
+  const mthumb = (m, i, car) => `<div class="pth">${m.kind === "video" ? `<video src="${murl(m)}#t=0.5" muted playsinline preload="metadata"></video>` : `<img src="${murl(m)}" alt="" loading="lazy">`}${car && i === 0 ? `<span class="cover">COVER</span>` : ""}</div>`;
+  // edit a waiting post: time, photo order, alt text, caption, first comment, also-Story
+  function editSheet(p0) {
+    const p = JSON.parse(JSON.stringify(p0)), car = p.type === "carousel", order = p.media.map((_, i) => i);
+    const alts = car ? p.media.map((m, i) => (p.altTexts && p.altTexts[i]) || "") : [p.altText || ""];
+    const sh = document.createElement("div"); sh.className = "sheet";
+    sh.innerHTML = `<div class="sheet-box">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b>Edit ${esc({ image: "photo post", reel: "reel", carousel: "carousel", story: "story" }[p.type])}</b><button class="btn small ecancel">Cancel</button></div>
+      <label class="hint">Schedule time</label><input class="inp ewhen" type="datetime-local" value="${local(new Date(p.publishAt))}"><div class="hint ewhenx"></div>
+      <div class="eitems"></div>
+      ${p.type !== "story" ? `<label class="hint">Caption</label><textarea class="inp ecap" rows="5">${esc(p.caption || "")}</textarea><div class="hint ecc"></div>
+      <label class="hint">First comment (optional)</label><textarea class="inp efc" rows="2">${esc(p.firstComment || "")}</textarea>
+      <label class="hint" style="display:flex;align-items:center;gap:8px;margin:8px 0">Also share as a Story <input type="checkbox" class="estory"${p.alsoStory ? " checked" : ""}></label>` : `<div class="hint">Stories have no caption.</div>`}
+      <div class="verr eerr"></div>
+      <button class="btn primary esave" style="width:100%">Save changes</button><div class="status estat"></div>
+      <div class="hint">To change the photos themselves, cancel this post and make a new one.</div></div>`;
+    document.body.appendChild(sh);
+    const q = (x) => sh.querySelector(x);
+    const close = () => sh.remove();
+    q(".ecancel").onclick = close; sh.onclick = (e) => { if (e.target === sh) close(); };
+    const wx = () => { const d = new Date(q(".ewhen").value); q(".ewhenx").textContent = isNaN(d) ? "" : `Posts on ${d.toLocaleDateString("en-GB", { weekday: "long" })}, ${fmtDT(d)}`; };
+    q(".ewhen").addEventListener("input", wx); q(".ewhen").addEventListener("change", wx); wx();
+    const needA = (m) => m.kind === "image" && (p.type === "image" || car);
+    const draw = () => {
+      q(".eitems").innerHTML = order.map((oi, i) => { const m = p.media[oi]; return `<div class="aprow" data-i="${i}">${mthumb(m, i, car)}
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;gap:6px;align-items:center"><b class="hint" style="flex:1">${i + 1}. ${m.kind === "video" ? "Video" : "Photo"}</b>
+            ${car ? `<button class="btn small eup"${i ? "" : " disabled"}>↑</button><button class="btn small edn"${i < order.length - 1 ? "" : " disabled"}>↓</button>` : ""}</div>
+          ${needA(m) ? `<textarea class="inp ealt" rows="2" placeholder="Alt text (required) - describe this photo">${esc(alts[car ? oi : 0])}</textarea>` : ""}
+        </div></div>`; }).join("");
+      sh.querySelectorAll(".eitems .aprow").forEach((row) => {
+        const i = +row.dataset.i, a = row.querySelector(".ealt");
+        if (a) a.addEventListener("input", () => { alts[car ? order[i] : 0] = a.value; check(); });
+        const up = row.querySelector(".eup"), dn = row.querySelector(".edn");
+        if (up) up.onclick = () => { [order[i - 1], order[i]] = [order[i], order[i - 1]]; draw(); };
+        if (dn) dn.onclick = () => { [order[i + 1], order[i]] = [order[i], order[i + 1]]; draw(); };
+      });
+      check();
+    };
+    const body = () => {
+      const b = { publishAt: new Date(q(".ewhen").value).toISOString() };
+      if (p.type !== "story") { b.caption = q(".ecap").value; b.firstComment = q(".efc").value; b.alsoStory = q(".estory").checked; }
+      if (car) { b.order = order; b.altTexts = order.map((oi) => alts[oi]); } else if (p.type === "image") b.altText = alts[0];
+      return b;
+    };
+    function check() {
+      let errs = [];
+      const d = new Date(q(".ewhen").value);
+      if (isNaN(d) || d < Date.now() - 60e3) errs.push("Pick a schedule time in the future.");
+      const cap = q(".ecap") ? q(".ecap").value : "", fc = q(".efc") ? q(".efc").value : "";
+      const r = checkPost({ type: p.type, caption: cap, firstComment: fc, altText: alts[0], hasPhoto: p.media.some((m) => m.kind === "image"),
+        kinds: car ? order.map((oi) => p.media[oi].kind) : null, altTexts: car ? order.map((oi) => alts[oi]) : null });
+      errs = errs.concat(r.errors);
+      if (q(".ecc")) q(".ecc").textContent = `${r.counts.caption}/${LIMITS.caption} characters · ${r.counts.hashtags}/${LIMITS.hashtags} hashtags · ${r.counts.mentions}/${LIMITS.mentions} @mentions`;
+      q(".eerr").innerHTML = errs.length ? `<ul>${errs.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : "";
+      q(".esave").disabled = errs.length > 0;
+      return errs;
+    }
+    for (const x of [".ecap", ".efc", ".ewhen"]) if (q(x)) q(x).addEventListener("input", check);
+    q(".ewhen").addEventListener("change", check);
+    draw();
+    q(".esave").onclick = async () => {
+      if (check().length) return;
+      q(".esave").disabled = true; q(".estat").textContent = "Saving...";
+      try { await api("PATCH", `/api/posts/${p.id}`, body()); close(); list(); }
+      catch (e) { q(".estat").textContent = "Error: " + e.message; q(".esave").disabled = false; }
+    };
+  }
   const LABEL = { scheduled: ["Scheduled", "var(--accent)"], processing: ["Posting...", "var(--warn)"], published: ["Posted ✓", "var(--ok)"], failed: ["Failed", "var(--bad)"], cancelled: ["Cancelled", "var(--muted)"] };
   async function list() {
     const c = profiles.current();
@@ -443,13 +520,19 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
       schedPager = pager($(".plist"), async (at) => { const i = at || 0; return { items: all.slice(i, i + 10), next: i + 10 < all.length ? i + 10 : null }; }, (items) => {
       $(".plist").insertAdjacentHTML("beforeend", items.map((p) => {
         const [l, col] = LABEL[p.status] || [p.status, ""];
-        return `<div class="card"><div class="row" style="justify-content:space-between;margin:0"><b>${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])} - ${new Date(p.publishedAt || p.publishAt).toLocaleString()}</b><span style="color:${col}">${l}</span></div>
+        const waiting = p.status === "scheduled" || p.status === "failed" || p.status === "processing";
+        return `<div class="card"><div class="row" style="justify-content:space-between;margin:0"><b>${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])} - ${fmtDT(p.publishedAt || p.publishAt)}</b><span style="color:${col}">${l}</span></div>
+          ${waiting && p.media && p.media.length ? `<div class="pthumbs">${p.media.map((m, i) => mthumb(m, i, p.type === "carousel")).join("")}</div>` : ""}
           <div class="hint">${esc((p.caption || "").slice(0, 120))}</div>
+          ${waiting && p.firstComment ? `<div class="hint">First comment: ${esc(p.firstComment.slice(0, 80))}</div>` : ""}
+          ${waiting && p.alsoStory ? `<div class="hint">+ also shared as a Story</div>` : ""}
           ${p.error ? `<div class="hint" style="color:var(--bad)">${esc(p.error)}</div>` : ""}
           <div class="row">${p.permalink ? `<a class="btn small" href="${safeUrl(p.permalink)}" target="_blank" rel="noopener">Open on Instagram</a>` : ""}
-          ${p.status === "scheduled" || p.status === "failed" ? `<button class="btn small pnow" data-id="${p.id}">Post now</button>` : ""}
+          ${p.status === "scheduled" || p.status === "failed" ? `<button class="btn small primary pedit" data-id="${p.id}">✏️ Edit</button><button class="btn small pnow" data-id="${p.id}">Post now</button>` : ""}
           ${p.status !== "processing" ? `<button class="btn small pdel" data-id="${p.id}">${p.status === "scheduled" ? "Cancel" : "Remove from list"}</button>` : ""}</div></div>`;
       }).join(""));
+      $(".plist").querySelectorAll(".pth img:not([data-on]), .pth video:not([data-on])").forEach((m) => { m.dataset.on = 1; m.addEventListener("error", () => m.parentNode.classList.add("gone")); });
+      $(".plist").querySelectorAll(".pedit:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = () => { const p = all.find((x) => x.id === b.dataset.id); if (p) editSheet(p); }; });
       $(".plist").querySelectorAll(".pnow:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = async () => { try { await api("POST", `/api/posts/${b.dataset.id}/now`); list(); } catch (e) { alert(e.message); } }; });
       $(".plist").querySelectorAll(".pdel:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = async () => { if (!confirm("Sure?")) return; try { await api("DELETE", `/api/posts/${b.dataset.id}`); list(); } catch (e) { alert(e.message); } }; });
       return items.length;
@@ -566,7 +649,7 @@ export function setupComments(root, menu) {
   const pics = (m) => (m.children && m.children.data && m.children.data.length ? m.children.data : [m])
     .map((x) => x.media_type === "VIDEO" ? (x.thumbnail_url || "") : (x.media_url || x.thumbnail_url || "")).filter(Boolean);
   const kindIcon = (m) => m.media_type === "CAROUSEL_ALBUM" ? "▦" : (m.media_type === "VIDEO" || m.media_product_type === "REELS") ? "▶" : "";
-  const ago = (t) => { const d = (Date.now() - new Date(t)) / 864e5; return d < 1 ? "today" : d < 2 ? "yesterday" : d < 30 ? `${Math.floor(d)}d ago` : new Date(t).toLocaleDateString(); };
+  const ago = (t) => { const d = (Date.now() - new Date(t)) / 864e5; return d < 1 ? "today" : d < 2 ? "yesterday" : d < 30 ? `${Math.floor(d)}d ago` : fmtD(t); };
   const showFeed = (on) => { $(".feed-wrap").hidden = !on; $(".style-card").style.display = on ? "" : "none"; $(".cview").hidden = on; (root.closest(".page") || root).classList.toggle("post-open", !on); };
 
   function feed() {
@@ -614,7 +697,7 @@ export function setupComments(root, menu) {
         $(".clist").insertAdjacentHTML("beforeend", show.map((c) => {
           const s = suggest(c, me), tag = { spam: ["Looks like spam", "var(--bad)"], careful: ["Negative - answer yourself", "var(--warn)"], question: ["Question - you may want to write your own answer", "var(--accent)"], mention: ["Tags a friend - a reply is optional", "var(--muted)"] }[s.kind];
           return `<div class="card cm" data-id="${c.id}">
-            <div class="row" style="justify-content:space-between;margin:0"><b>@${esc(c.username || "someone")}</b><span class="hint">${c.timestamp ? new Date(c.timestamp).toLocaleString() : ""}${c.hidden ? " - hidden" : ""}</span></div>
+            <div class="row" style="justify-content:space-between;margin:0"><b>@${esc(c.username || "someone")}</b><span class="hint">${c.timestamp ? fmtDT(c.timestamp) : ""}${c.hidden ? " - hidden" : ""}</span></div>
             <div>${esc(c.text)}</div>${tag ? `<div class="hint" style="color:${tag[1]}">${tag[0]}</div>` : ""}
             ${(c.replies?.data || []).map((r) => `<div class="hint" style="margin-left:12px">↳ @${esc(r.username)}: ${esc(r.text)}</div>`).join("")}
             <div class="row">${s.list.map((t) => `<button class="btn small sug">${esc(t)}</button>`).join("")}</div>
@@ -823,7 +906,7 @@ export function setupAuto(root, menu) {
     hidden: "Comments hidden because they mention AI. Unhide shows them again.",
     skipped: "Not replied: spam, rude, only tagging friends, people already answered on that post, extra comments from the same person, or skipped by you. You can still reply to one with ✓.",
   };
-  const when = (t) => (t ? new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+  const when = (t) => (t ? fmtDT(t) : "");
 
   async function status() {
     const c = profiles.current();
@@ -1039,7 +1122,7 @@ export function setupDashboard(root, menu, go = () => {}) {
     const up = posts.filter((p) => p.status === "scheduled").sort((a, b) => a.publishAt - b.publishAt), failed = posts.filter((p) => p.status === "failed").length;
     const waiting = dms && dms.data ? dms.data.filter((t) => t.waiting).length : null, quota = stat && stat.publishingLimit;
     $(".dnext").innerHTML = `<div class="ctitle">Coming up</div>
-      ${up.slice(0, 3).map((p) => `<div class="drow"><b>${new Date(p.publishAt).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</b><span class="hint">${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])} · ${esc((p.caption || "").slice(0, 40))}</span></div>`).join("") || `<div class="hint">Nothing scheduled.</div>`}
+      ${up.slice(0, 3).map((p) => `<div class="drow"><b>${new Date(p.publishAt).toLocaleDateString("en-GB", { weekday: "short" })} ${fmtDT(p.publishAt)}</b><span class="hint">${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])} · ${esc((p.caption || "").slice(0, 40))}</span></div>`).join("") || `<div class="hint">Nothing scheduled.</div>`}
       <div class="dtiles small" style="margin-top:8px">${tile(up.length, "scheduled", "", "schedule")}${tile(failed, "failed", failed ? "down" : "", "schedule")}${tile(waiting == null ? "–" : waiting, "DMs waiting", waiting ? "warn" : "", "messages")}${tile(quota ? `${quota.quota_usage}/${quota.config?.quota_total ?? 100}` : "–", "posts used (24 h)")}</div>`;
     root.querySelectorAll("[data-go]").forEach((el) => (el.onclick = () => go(el.dataset.go)));
   }

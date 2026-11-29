@@ -219,6 +219,12 @@
   .pvn { position:absolute; top:8px; right:8px; font-size:11px; font-weight:700; background:rgba(0,0,0,.65); color:#fff; padding:3px 8px; border-radius:10px; }
   .pvcap { margin-top:6px; white-space:pre-wrap; word-break:break-word; }
   .aprow img, .aprow video { cursor:zoom-in; }
+  .pthumbs { display:flex; gap:6px; overflow-x:auto; margin:8px 0 4px; }
+  .pth { position:relative; flex-shrink:0; }
+  .pth.gone img, .pth.gone video { visibility:hidden; } .pth.gone { background:var(--line, #222); border-radius:10px; width:72px; height:90px; } .pth.gone::after { content:"photo removed"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; font-size:10px; color:var(--muted, #999); }
+  .pth img, .pth video { width:72px; height:90px; object-fit:cover; border-radius:10px; background:#000; display:block; }
+  .pth .cover { position:absolute; left:3px; top:3px; font-size:8px; font-weight:800; letter-spacing:.06em; color:#fff; background:var(--grad, linear-gradient(135deg,#8b7cff,#22d3ee)); padding:2px 5px; border-radius:5px; }
+  .eitems .aprow .pth img, .eitems .aprow .pth video { width:64px; height:80px; }
   .rm-btn { background:none; border:0; color:var(--muted); font-size:12px; padding:4px 2px; margin:2px 0 0; text-decoration:underline; }
   .reply-line { margin:8px 0 2px; padding:8px 10px; background:var(--panel2); border-radius:10px; font-size:14px; }
   .aitem .rtext { margin-top:8px; }
