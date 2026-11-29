@@ -87,10 +87,11 @@ export function setupProfileMenu(btn) {
       <div class="row" style="justify-content:space-between;margin:0 0 8px"><b>Add profile</b><button class="btn small back">← Back</button></div>
       <div style="text-align:center;padding:10px 0">
         <div style="font-size:42px">📸</div>
-        <p>Log in to the Instagram account you want to add.</p>
-        <p class="hint">Instagram's own login page opens. Your password goes only to Instagram - this app never sees it.
-        The account must be a Professional (Creator/Business) account.</p>
-        <button class="btn primary go-login" style="width:100%">Log in with Instagram</button>
+        <p>Log in and choose the Instagram account(s) you want to add.</p>
+        <p class="hint">Meta's own login page opens (Facebook / Instagram). Your password goes only to Meta - this app never sees it.
+        On that page, pick your business portfolio and <b>tick the Instagram account(s)</b> to add - you can add several at once.
+        Accounts must be Professional (Creator/Business). Logins don't expire.</p>
+        <button class="btn primary go-login" style="width:100%">Log in with Facebook / Instagram</button>
         <p class="hint l-msg" style="margin-top:12px"></p>
       </div>
       <details><summary class="hint">Or paste a token from Meta's dashboard</summary>
@@ -111,14 +112,15 @@ export function setupProfileMenu(btn) {
           if (st.status === "done") {
             if (native() && window.Capacitor.Plugins.Browser) window.Capacitor.Plugins.Browser.close().catch(() => {});
             await profiles.load(); profiles.select(st.userId); drawBtn();
-            msg(`@${st.username} added ✓`, "var(--ok)"); await sleep(1200); showList(); return;
+            msg(`${(st.usernames || [st.username]).map((u) => "@" + u).join(", ")} added ✓${st.skipped && st.skipped.length ? ` (not added - 5-profile limit: ${st.skipped.map((u) => "@" + u).join(", ")})` : ""}`, "var(--ok)");
+            await sleep(1800); showList(); return;
           }
           if (st.status === "error" || st.status === "expired") { msg(st.error || "Login expired - try again.", "var(--bad)"); return; }
         }
       } catch (e) { msg(e.message, "var(--bad)"); }
     };
     sheet.querySelector(".use-tok").onclick = async () => {
-      try { const p = await api("POST", "/api/connect", { token: sheet.querySelector(".tok").value.trim() }); await profiles.load(); profiles.select(p.userId); drawBtn(); showList(); }
+      try { const p = await api("POST", "/api/connect", { token: sheet.querySelector(".tok").value.trim() }); await profiles.load(); profiles.select(p.userId); drawBtn(); showList(p.skipped && p.skipped.length ? `Not added (5-profile limit): ${p.skipped.join(", ")}` : ""); }
       catch (e) { msg(e.message, "var(--bad)"); }
     };
   }
