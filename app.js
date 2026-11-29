@@ -87,8 +87,8 @@ async function openFilterSheet(kind, source, onDone) {
   let cur = getFilter(kind);
   const sh = document.createElement("div"); sh.className = "sheet";
   sh.innerHTML = `<div class="sheet-box fbox">
-    <div style="display:flex;justify-content:space-between;align-items:center"><b>Filter for all ${kind === "images" ? "photos" : "videos"}</b><button class="btn small primary fdone">Done</button></div>
-    <div class="fcmp">${source ? `<canvas class="fafter"></canvas><canvas class="fbefore"></canvas><div class="fline"><span></span></div><span class="flab l">Before</span><span class="flab r">After</span>` : `<p class="hint" style="padding:30px 10px;text-align:center">Add a ${kind === "images" ? "photo" : "video"} above to see the before / after preview.</p>`}</div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><b>${kind === "plan" ? "Filter for this Auto-plan" : `Filter for all ${kind === "images" ? "photos" : "videos"}`}</b><button class="btn small primary fdone">Done</button></div>
+    <div class="fcmp">${source ? `<canvas class="fafter"></canvas><canvas class="fbefore"></canvas><div class="fline"><span></span></div><span class="flab l">Before</span><span class="flab r">After</span>` : `<p class="hint" style="padding:30px 10px;text-align:center">${kind === "plan" ? "Choose photos first" : `Add a ${kind === "images" ? "photo" : "video"} above`} to see the before / after preview.</p>`}</div>
     ${source ? `<div class="hint" style="text-align:center;margin:4px 0 8px">Drag the line to compare before / after</div>` : ""}
     <label class="hint" style="display:flex;align-items:center;gap:10px">Strength <input type="range" class="fstr" min="10" max="100" step="5" style="flex:1"> <span class="fpct"></span></label>
     <div class="fgroup">My filters <span class="hint">(copied from Instagram)</span></div><div class="fstrip mine"></div>
@@ -139,17 +139,17 @@ async function openFilterSheet(kind, source, onDone) {
 
 // one-tap cleaning for the hands-off posting pipeline (Schedule tab): hidden tags out, known logos out
 // (+ @avikaslife tag), your Tag Remover filter applied. Photos come back as JPEG, videos as MP4.
-async function autoClean(file, onStep = () => {}) {
+async function autoClean(file, onStep = () => {}, chosen = null) {   // chosen = filter picked in Auto-plan (null = Original)
   const isVideo = file.type.startsWith("video/") || /\.(mp4|mov|m4v)$/i.test(file.name);
   if (isVideo) {
     onStep("looking for logos");
-    const r = await analyzeVideo(file), f = getFilter("videos");
+    const r = await analyzeVideo(file), f = chosen || { id: "none" };
     const out = await cleanVideo(file, r.boxes, true, 1, (p, w) => onStep(`${w}${p != null ? ` ${Math.round(p * 100)}%` : ""}`), templates, f.id !== "none" ? f : null);
     return new File([out.blob], `VID_${stamp()}.mp4`, { type: "video/mp4" });
   }
   const bytes = new Uint8Array(await file.arrayBuffer()), { format } = M.listImageMetadata(bytes);
   if (!format) throw new Error("Not a JPG, PNG or WebP photo.");
-  const f = getFilter("images"), filt = f.id !== "none" ? f : null;
+  const f = chosen || { id: "none" }, filt = f.id !== "none" ? f : null;
   const bmp = await createImageBitmap(file), c = new OffscreenCanvas(bmp.width, bmp.height), ctx = c.getContext("2d");
   ctx.drawImage(bmp, 0, 0);
   let im = L.fromImageData(ctx.getImageData(0, 0, bmp.width, bmp.height));
@@ -404,7 +404,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "21";
+export const APP_VERSION = "22";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 if (!native() && "serviceWorker" in navigator) {
@@ -427,7 +427,12 @@ if (!native() && "serviceWorker" in navigator) {
 ready().then(() => {
   setupPage("images"); setupPage("videos");
   const menu = setupProfileMenu(document.getElementById("profileBtn"));
-  const sch = setupSchedule(document.getElementById("page-schedule"), () => cleaned.slice(), menu, { autoClean, filterName: (k) => filterLabel(getFilter(k)) });
+  const sch = setupSchedule(document.getElementById("page-schedule"), () => cleaned.slice(), menu, { autoClean, filterName: (k) => filterLabel(getFilter(k)),
+    planFilter: () => (getFilter("plan").id !== "none" ? getFilter("plan") : null), planFilterName: () => filterLabel(getFilter("plan")),
+    pickPlanFilter: async (file, done) => {          // the same before/after filter picker, saved separately for Auto-plan
+      let src = null; try { if (file && file.type.startsWith("image/")) src = await createImageBitmap(file); } catch (e) {}
+      openFilterSheet("plan", src, done);
+    } });
   const com = setupComments(document.getElementById("comments-part"), menu);
   const msg = setupMessages(document.getElementById("page-messages"), menu);
   const auto = setupAuto(document.getElementById("auto-part"), menu);
