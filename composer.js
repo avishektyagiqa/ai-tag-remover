@@ -29,7 +29,9 @@ export function openComposer(D, { existing = null, day = null, onDone = () => {}
     S.audio = p.audio || null; if (p.audio) { S.audioVol = p.audio.audioVolume || 100; S.videoVol = p.audio.videoVolume || 100; }
     S.shareToFeed = p.shareToFeed !== false; S.trial = !!p.trial; S.when = new Date(p.publishAt);
     if (p.cover) S.coverServer = p.cover;
-    S.items = p.media.map((m, i) => ({ server: m, kind: m.kind, url: mediaUrl(m), alt: (p.altTexts ? p.altTexts[i] : i === 0 ? p.altText : "") || "", tags: (p.tags && p.tags[i]) || [], filter: null, crop: "orig", loading: true }));
+    S.items = p.media.map((m, i) => { const look = m.look || { filter: null, crop: "orig" };
+      return { server: m, kind: m.kind, url: mediaUrl(m), alt: (p.altTexts ? p.altTexts[i] : i === 0 ? p.altText : "") || "", tags: (p.tags && p.tags[i]) || [],
+        filter: look.filter || null, crop: look.crop || "orig", look0: JSON.stringify({ f: look.filter || null, c: look.crop || "orig" }), loading: true }; });
   }
 
   // ---------------------------------------------------------------- layout
@@ -85,14 +87,23 @@ export function openComposer(D, { existing = null, day = null, onDone = () => {}
     try {
       if (!it.src && it.server) { const b = await (await fetch(it.url)).blob(); it.src = new File([b], `x.${it.server.ext}`, { type: it.kind === "video" ? "video/mp4" : "image/jpeg" }); }
       let out;
-      if (it.server && !it.filter && it.crop === "orig") { out = it.src; it.report = it.report || null; }      // already cleaned when it was scheduled
-      else {
+      const same = it.server && JSON.stringify({ f: it.filter || null, c: it.crop }) === it.look0;
+      if (same) out = it.src;                                                           // unchanged since it was scheduled
+      else if (it.kind === "image") {
+        if (!it.base) {
+          if (it.server && it.server.source) { const b = await (await fetch(mediaUrl(it.server.source))).blob(); it.base = new File([b], "base.jpg", { type: "image/jpeg" }); it.baseServer = it.server.source; }
+          else if (it.server) { it.base = it.src; it.baseServer = null; }              // older post: the scheduled photo is the starting point
+          else { it.base = await tools.autoClean(it.src, (w) => st(`${label}: ${w}`), null); it.report = it.base.report || null; }
+        }
+        st(`${label}: applying`);
+        out = it.filter ? await tools.filterImage(it.base, it.filter) : it.base;
+        if (it.crop !== "orig") out = await crop(out, it.crop);
+      } else {
         out = await tools.autoClean(it.src, (w) => st(`${label}: ${w}`), it.filter);
         it.report = out.report || null;
-        if (it.kind === "image" && it.crop !== "orig") out = await crop(out, it.crop);
       }
       if (it.url && !it.server) URL.revokeObjectURL(it.url);
-      it.prep = await prepare(out); it.url = URL.createObjectURL(out); it.dirty = !(it.server && out === it.src);
+      it.out = out; it.prep = await prepare(out); it.url = URL.createObjectURL(out); it.dirty = !(it.server && out === it.src);
       if (!it.srcUrl) it.srcUrl = URL.createObjectURL(it.src);
     } catch (e) { alert(`${label}: ${e.message}`); }
     it.loading = false; st(""); S.reel = null; draw();
@@ -361,7 +372,15 @@ export function openComposer(D, { existing = null, day = null, onDone = () => {}
       if (usesSlideshow()) { const rl = await ensureReel(); media = [await up(rl.prep, 1, 1)]; tags = [[...new Set(S.items.flatMap((it) => it.tags.map((g) => g.username)))].map((u) => ({ username: u, x: 0.5, y: 0.5 }))]; }
       else {
         media = [];
-        for (const [i, it] of S.items.entries()) media.push(it.server && !it.dirty ? it.server : await up(it.prep, i + 1, S.items.length));
+        for (const [i, it] of S.items.entries()) {
+          if (it.server && !it.dirty) { media.push(it.server); continue; }
+          const m = await up(it.prep, i + 1, S.items.length);
+          if (it.kind === "image" && it.base && it.base !== it.out && (it.filter || it.crop !== "orig")) {
+            m.source = it.baseServer || await up(await prepare(it.base), i + 1, S.items.length);
+            m.look = { filter: it.filter || null, crop: it.crop };
+          }
+          media.push(m);
+        }
         tags = S.items.map((it) => it.tags);
       }
       let cover;

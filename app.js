@@ -422,7 +422,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "30";
+export const APP_VERSION = "31";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 if (!native() && "serviceWorker" in navigator) {
@@ -448,6 +448,11 @@ ready().then(() => {
   const sch = setupSchedule(document.getElementById("page-schedule"), () => cleaned.slice(), menu, { autoClean, filterName: (k) => filterLabel(getFilter(k)),
     resetPlanFilter: () => localStorage.removeItem(FKEY("plan")),
     filterLabel, makeSlideshow,
+    filterImage: async (file, f) => {               // a filter on an already-cleaned photo (New post / Edit)
+      const bmp = await createImageBitmap(file), c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext("2d");
+      g.drawImage(bmp, 0, 0); const d = g.getImageData(0, 0, c.width, c.height); applyFilter(d, f.id, f.strength); g.putImageData(d, 0, 0);
+      const out = new File([await c.convertToBlob({ type: "image/jpeg", quality: 0.97 })], file.name || "IMG.jpg", { type: "image/jpeg" }); out.report = file.report; return out;
+    },
     pickFilter: async (file, current, done) => {     // the before/after picker for ONE photo (New post / Edit); starts at its own filter
       localStorage.setItem(FKEY("item"), JSON.stringify(current || { id: "none", strength: 1 }));
       let src = null; try { if (file && file.type.startsWith("image/")) src = await createImageBitmap(file); } catch (e) {}
