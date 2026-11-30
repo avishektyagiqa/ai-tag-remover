@@ -20,7 +20,7 @@ const LETTER = /[\p{L}\p{N}]/u;
 
 export function classify(text) {
   const t = (text || "").trim();
-  if (!t) return "emoji";
+  if (!t) return "gif";                                   // GIF / sticker comment (Instagram sends no text)
   if (SPAM.test(t) || /https?:\/\//i.test(t)) return "spam";
   if (NEGATIVE.test(t)) return "careful";
   if (/^(@[\w.]+\s*)+$/.test(t.replace(/[^\w@.\s]/g, ""))) return "mention";      // only tags other people
@@ -69,7 +69,7 @@ export function learn(pairs, who) {
     const b = body(r); if (!b || b.length > 120) continue;            // long one-off answers aren't reusable
     if (r.startsWith("@")) m++;
     if (/thank/i.test(b)) th++;
-    let k = classify(p.comment); if (k === "spam" || k === "careful" || k === "mention") k = "other";
+    let k = classify(p.comment); if (k === "gif") k = "emoji"; if (k === "spam" || k === "careful" || k === "mention") k = "other";
     (s.kinds[k] ||= {})[b] = (s.kinds[k][b] || 0) + 1;
     for (const e of emojisOf(b)) s.emojis[e] = (s.emojis[e] || 0) + 1;
     const w = b.replace(/\p{Extended_Pictographic}|[️‍\u{1F3FB}-\u{1F3FF}]/gu, "").trim();
@@ -113,7 +113,7 @@ function variations(s, kind, theirText) {
 export function suggest(c, who, count = 4) {
   const kind = classify(c.text);
   if (kind === "spam" || kind === "careful") return { kind, list: [] };
-  const s = loadStyle(who), k = kind === "mention" ? "emoji" : kind;
+  const s = loadStyle(who), k = kind === "mention" || kind === "gif" ? "emoji" : kind;
   const learned = Object.entries(s.kinds[k] || {}).sort((a, b) => b[1] - a[1]).map((e) => e[0]);
   const used = JSON.parse(localStorage.getItem(USED) || "[]").slice(-12).map(body);
   const tag = c.username && s.mentionRate >= 0.5 ? "@" + c.username + " " : "";
