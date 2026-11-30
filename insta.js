@@ -11,8 +11,13 @@ export const fmtD = (d) => (d = new Date(d), isNaN(d) ? "" : `${p2(d.getDate())}
 const fmtT = (d) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 export const fmtDT = (d) => (isNaN(new Date(d)) ? "" : `${fmtD(d)}, ${fmtT(d)}`);
 // Instagram gives no text for GIF / sticker comments -> say so (tap "Post" / "Open on Instagram" to see it)
-const GIF = `<span class="gifc">🎞 GIF / sticker <small>(open the post in Instagram to see it)</small></span>`;
-const ctext = (t) => (String(t || "").trim() ? esc(t) : GIF);
+// "See GIF" opens that exact comment in Instagram (instagram.com/p/<code>/c/<comment id>/) - apps get no picture for it
+const commentUrl = (permalink, id) => { const m = String(permalink || "").match(/^https:\/\/www\.instagram\.com\/(?:p|reel|tv)\/([\w-]+)/); return m && /^\d+$/.test(String(id)) ? `https://www.instagram.com/p/${m[1]}/c/${id}/` : null; };
+const ctext = (t, permalink, id) => {
+  if (String(t || "").trim()) return esc(t);
+  const u = commentUrl(permalink, id);
+  return `<span class="gifc">🎞 GIF / sticker</span>${u ? ` <a class="btn small gifsee" href="${safeUrl(u)}" target="_blank" rel="noopener">See GIF ↗</a>` : ` <small class="hint">(open the post in Instagram to see it)</small>`}`;
+};
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const LS = { url: "aitr.helperUrl", key: "aitr.appKey", profile: "aitr.profile", captions: "aitr.captions", used: "aitr.usedReplies" };
 const cfg = () => ({ url: (localStorage.getItem(LS.url) || "").replace(/\/+$/, ""), key: localStorage.getItem(LS.key) || "" });
@@ -432,8 +437,8 @@ export function setupComments(root, menu) {
           const s = suggest(c, me), tag = { spam: ["Looks like spam", "var(--bad)"], careful: ["Negative - answer yourself", "var(--warn)"], question: ["Question - you may want to write your own answer", "var(--accent)"], mention: ["Tags a friend - a reply is optional", "var(--muted)"] }[s.kind];
           return `<div class="card cm" data-id="${c.id}">
             <div class="row" style="justify-content:space-between;margin:0"><b>@${esc(c.username || "someone")}</b><span class="hint">${c.timestamp ? fmtDT(c.timestamp) : ""}${c.hidden ? " - hidden" : ""}</span></div>
-            <div>${ctext(c.text)}</div>${tag ? `<div class="hint" style="color:${tag[1]}">${tag[0]}</div>` : ""}
-            ${(c.replies?.data || []).map((r) => `<div class="hint" style="margin-left:12px">↳ @${esc(r.username)}: ${ctext(r.text)}</div>`).join("")}
+            <div>${ctext(c.text, m && m.permalink, c.id)}</div>${tag ? `<div class="hint" style="color:${tag[1]}">${tag[0]}</div>` : ""}
+            ${(c.replies?.data || []).map((r) => `<div class="hint" style="margin-left:12px">↳ @${esc(r.username)}: ${ctext(r.text, m && m.permalink, r.id)}</div>`).join("")}
             <div class="row">${s.list.map((t) => `<button class="btn small sug">${esc(t)}</button>`).join("")}</div>
             <textarea class="inp rtext" rows="2" placeholder="Write a reply..."></textarea>
             <div class="row"><button class="btn small primary send">Reply</button><button class="btn small hide">${c.hidden ? "Unhide" : "Hide"}</button><button class="btn small del">Delete</button></div></div>`;
@@ -692,7 +697,7 @@ export function setupAuto(root, menu) {
     const pic = i.thumb ? `<img class="athumb" src="${esc(i.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : "";
     const head = `<div style="display:flex;gap:10px">${pic}<div style="flex:1;min-width:0">
         <div style="display:flex;justify-content:space-between;gap:6px"><b>@${esc(i.user)}</b><span class="hint">${when(i.at)}</span></div>
-        <div class="selectable">${ctext(i.text)}</div>
+        <div class="selectable">${ctext(i.text, i.permalink, i.id)}</div>
         <div class="hint">${esc(i.reason || "")}${i.lang === "hinglish" ? " · Hinglish" : ""}${i.others ? ` · +${i.others} other comment${i.others > 1 ? "s" : ""} from this person (skipped)` : ""}${i.held ? " · used if you skip their chosen one" : ""}${i.error ? ` · <span style="color:var(--bad)">${esc(i.error)}</span>` : ""}</div></div></div>`;
     const open = i.permalink ? `<a class="btn small" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener">Post</a>` : "";
     let body = "";
