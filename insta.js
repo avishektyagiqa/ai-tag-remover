@@ -647,8 +647,8 @@ export function setupAuto(root, menu) {
     review: "Comments the bot isn't sure about. Edit the reply if you like, then ✓ to approve or ✗ to skip. Nothing here is posted without your ✓.",
     planned: "Replies the bot will post at the next hourly check (only while auto-reply is ON). ✗ cancels one; Post now sends it right away.",
     replied: "What the bot replied. These stay here until you remove them. \"Remove from list\" / Clear all only tidy this list; Undo deletes the reply from Instagram.",
-    hidden: "Comments hidden because they mention AI. Unhide shows them again.",
-    skipped: "Not replied: spam, rude, only tagging friends, people already answered on that post, extra comments from the same person, or skipped by you. You can still reply to one with ✓.",
+    hidden: "Comments hidden because they mention AI or look like spam (bots, promo / collab offers, crypto). Unhide shows them again.",
+    skipped: "Not replied: rude, only tagging friends, people already answered on that post, extra comments from the same person, or skipped by you. You can still reply to one with ✓.",
   };
   const when = (t) => (t ? fmtDT(t) : "");
 
@@ -676,7 +676,7 @@ export function setupAuto(root, menu) {
       for (const [k, v] of Object.entries(st.counts)) { const b = root.querySelector(`.segs [data-tab="${k}"] .n`); if (b) b.textContent = v ? ` ${v}` : ""; }
       $(".ena").onchange = async (e) => {
         const want = e.target.checked;
-        if (want && !confirm(`Turn auto-reply ON?\n\nFrom ${s.startHour}:00 to ${s.endHour}:00 the app will reply to comments on your posts by itself (max ${s.perRun} per hour, ${s.perDay} per day), and hide comments that mention AI. Items in "Needs OK" still wait for you.`)) { e.target.checked = false; return; }
+        if (want && !confirm(`Turn auto-reply ON?\n\nFrom ${s.startHour}:00 to ${s.endHour}:00 the app will reply to comments on your posts by itself (max ${s.perRun} per hour, ${s.perDay} per day), and hide comments that mention AI or are spam. Items in "Needs OK" still wait for you.`)) { e.target.checked = false; return; }
         try { await api("POST", `/api/auto/settings?${profiles.q()}`, { enabled: want }); } catch (x) { alert(x.message); }
         status();
       };
