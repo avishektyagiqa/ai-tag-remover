@@ -704,7 +704,8 @@ export function setupAuto(root, menu) {
     const pic = i.thumb ? `<img class="athumb" src="${esc(i.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : "";
     const head = `<div style="display:flex;gap:10px">${pic}<div style="flex:1;min-width:0">
         <div style="display:flex;justify-content:space-between;gap:6px"><b>@${esc(i.user)}</b><span class="hint">${i.ai ? `<span class="aibadge">🤖 Gemma</span> ` : ""}${when(i.at)}</span></div>
-        <div class="selectable">${ctext(i.text, i.permalink, i.user, i.at)}</div>
+        ${i.conv && i.history && i.history.length ? `<div class="convh">${i.history.map((m) => `<div class="${m.fromMe ? "me" : ""}"><b>${m.fromMe ? "you" : "@" + esc(m.user || "")}</b> ${esc(m.text || "") || "(GIF / sticker)"}</div>`).join("")}</div>` : ""}
+        <div class="selectable">${i.conv ? `<span class="convtag">🗨️ round ${i.round || 2}/3</span> ` : ""}${ctext(i.text, i.permalink, i.user, i.at)}</div>
         <div class="hint">${esc(i.reason || "")}${i.lang === "hinglish" ? " · Hinglish" : ""}${i.others ? ` · +${i.others} other comment${i.others > 1 ? "s" : ""} from this person (skipped)` : ""}${i.held ? " · used if you skip their chosen one" : ""}${i.error ? ` · <span style="color:var(--bad)">${esc(i.error)}</span>` : ""}</div></div></div>`;
     const open = i.permalink ? `<a class="btn small" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener">Post</a>` : "";
     let body = "";
@@ -755,7 +756,7 @@ export function setupAuto(root, menu) {
           b(".aiagain", async () => {                                 // a fresh Gemma idea (nothing is posted)
             const btn = el.querySelector(".aiagain"); btn.disabled = true; btn.textContent = "🤖 thinking…";
             try {
-              const d = await api("POST", "/api/ai/draft", { kind: "comment", text: it ? it.text : "", user: it ? it.user : "" });
+              const d = await api("POST", "/api/ai/draft", { kind: "comment", text: it ? it.text : "", user: it ? it.user : "", history: it && it.history ? it.history : [] });
               el.querySelector(".rtext").value = d.ask ? el.querySelector(".rtext").value : `${it && it.user ? "@" + it.user + " " : ""}${d.reply}`;
               if (d.ask) alert(`Gemma thinks you should answer this one yourself: ${d.reason}`);
             } finally { btn.disabled = false; btn.textContent = "🤖 Another idea"; }
