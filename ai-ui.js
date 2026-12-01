@@ -5,7 +5,7 @@ export function openAiPage(D) {
   const { api, profiles, esc } = D;
   const el = document.createElement("div"); el.className = "composer aipage";
   el.innerHTML = `<div class="cmp-top"><button class="cmp-back" aria-label="Close">✕</button><b class="cmp-title">🤖 AI replies</b><span style="width:64px"></span></div>
-    <div class="cmp-tabs ai-tabs" style="padding:0 14px">${[["test", "Compare models"], ["voice", "Voice"], ["ex", "Example replies"], ["where", "Where it runs"]].map(([k, v]) => `<button data-t="${k}">${v}</button>`).join("")}</div>
+    <div class="cmp-tabs ai-tabs" style="padding:0 14px">${[["test", "Compare models"], ["voice", "Personality"], ["ex", "Example replies"], ["where", "Where it runs"]].map(([k, v]) => `<button data-t="${k}">${v}</button>`).join("")}</div>
     <div class="cmp-body"></div><div class="cmp-status"></div>`;
   document.body.appendChild(el); document.body.classList.add("cmp-open");
   const $ = (q) => el.querySelector(q), body = $(".cmp-body"), st = (t) => ($(".cmp-status").textContent = t || "");
@@ -74,9 +74,9 @@ export function openAiPage(D) {
     if (tab === "voice") {
       body.innerHTML = `<div class="hint cmp-msg">This is who the AI speaks as and where it must stop. Change anything - it's plain text.</div>
         <textarea class="inp pers" rows="22">${esc(S.persona)}</textarea>
-        <div class="row"><button class="btn primary psave">Save voice</button>${S.personaIsDefault ? "" : `<button class="btn small preset">Back to the default</button>`}</div>`;
+        <div class="row"><button class="btn primary psave">Save personality</button>${S.personaIsDefault ? "" : `<button class="btn small preset">Back to the default</button>`}</div>`;
       body.querySelector(".psave").onclick = async () => { await api("POST", "/api/ai/settings", { persona: body.querySelector(".pers").value }); await load(); st("Saved ✓"); };
-      const pr = body.querySelector(".preset"); if (pr) pr.onclick = async () => { if (confirm("Go back to the default voice?")) { await api("POST", "/api/ai/settings", { persona: null }); await load(); } };
+      const pr = body.querySelector(".preset"); if (pr) pr.onclick = async () => { if (confirm("Go back to the default personality?")) { await api("POST", "/api/ai/settings", { persona: null }); await load(); } };
       return;
     }
     if (tab === "ex") {

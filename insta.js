@@ -668,6 +668,7 @@ export function setupAuto(root, menu) {
         </div>
         <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Pace: <select class="gap"><option value="1">1 reply / min</option><option value="2">1 reply / 2 min</option><option value="3">1 reply / 3 min</option><option value="5">1 reply / 5 min</option></select></span><span>Max ${s.perRun}/hour</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span></div>
         <div class="hint">Style: learned from ${st.style.learnedFrom} of your replies${st.style.learnedAt ? ` (${when(st.style.learnedAt)})` : ""}, ${st.style.approvedRules} of your own answers. Re-learns every Monday 8:00.</div>
+        ${s.ai === "suggest" ? `<div class="aitrial">🤖 <b>Gemma trial</b> · day ${Math.min(7, Math.floor((Date.now() - (s.aiSince || Date.now())) / 864e5) + 1)} of 7 · Gemma writes every reply and <b>each one waits for your ✓</b> in Needs OK.${Date.now() - (s.aiSince || 0) > 7 * 864e5 ? " The week is over - tell me if it should start posting by itself." : ""}</div>` : ""}
         ${st.lastError ? `<div class="hint" style="color:var(--bad)">Last problem: ${esc(st.lastError.message)}</div>` : ""}
         <div class="row"><button class="btn small check">Check now</button><button class="btn small train">Learn my style now</button><button class="btn small aibtn">🤖 AI replies</button>${on ? `<button class="btn small pause">${st.paused ? "Resume today" : "Pause today"}</button>` : ""}</div>
         <div class="row nrow">${localStorage.getItem("aitr.pushId") ? `<span class="hint">🔔 Notifications on</span><button class="btn small ntest">Send test</button><button class="btn small noff">Turn off</button>` : `<button class="btn small non">🔔 Turn on notifications</button>`}</div>
@@ -702,13 +703,14 @@ export function setupAuto(root, menu) {
   function card(i) {
     const pic = i.thumb ? `<img class="athumb" src="${esc(i.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : "";
     const head = `<div style="display:flex;gap:10px">${pic}<div style="flex:1;min-width:0">
-        <div style="display:flex;justify-content:space-between;gap:6px"><b>@${esc(i.user)}</b><span class="hint">${when(i.at)}</span></div>
+        <div style="display:flex;justify-content:space-between;gap:6px"><b>@${esc(i.user)}</b><span class="hint">${i.ai ? `<span class="aibadge">🤖 Gemma</span> ` : ""}${when(i.at)}</span></div>
         <div class="selectable">${ctext(i.text, i.permalink, i.user, i.at)}</div>
         <div class="hint">${esc(i.reason || "")}${i.lang === "hinglish" ? " · Hinglish" : ""}${i.others ? ` · +${i.others} other comment${i.others > 1 ? "s" : ""} from this person (skipped)` : ""}${i.held ? " · used if you skip their chosen one" : ""}${i.error ? ` · <span style="color:var(--bad)">${esc(i.error)}</span>` : ""}</div></div></div>`;
     const open = i.permalink ? `<a class="btn small" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener">Post</a>` : "";
     let body = "";
     if (i.action === "review" || ((i.action === "skipped" || i.action === "rejected") && tab === "skipped")) {
-      body = `<textarea class="inp rtext" rows="2">${esc(i.reply || "")}</textarea>
+      body = `${i.aiPending ? `<div class="hint aiwait">🤖 Gemma is writing a reply… (refresh in a minute)</div>` : ""}<textarea class="inp rtext" rows="2">${esc(i.reply || "")}</textarea>
+        ${i.action === "review" ? `<div class="row"><button class="btn small aiagain">🤖 Another idea</button>${i.ruleReply && i.ruleReply !== i.reply ? `<button class="btn small simple">Simple: ${esc(String(i.ruleReply).replace(/^@[\w.]+\s*/, "").slice(0, 24))}</button>` : ""}</div>` : ""}
         <div class="row"><button class="btn small primary ok">✓ Approve</button>${i.action === "review" ? `<button class="btn small no">✗ Skip</button>` : ""}${open}</div>`;
     } else if (i.action === "planned" || i.action === "hide-planned") {
       body = i.action === "hide-planned" ? `<div class="reply-line">🙈 Will be hidden (mentions AI)</div>` : `<div class="reply-line">↳ ${esc(i.reply)}</div>`;
@@ -749,6 +751,16 @@ export function setupAuto(root, menu) {
           b(".undo", async () => { if (!confirm("Delete this reply from Instagram?")) return; await op("undo"); done("Reply deleted ✓"); });
           b(".unhide", async () => { await op("unhide"); done("Unhidden ✓"); });
           b(".rm-btn", async () => { await op("remove"); el.remove(); status(); });           // list only, the reply stays on Instagram
+          const it = items.find((x) => String(x.id) === String(id));
+          b(".aiagain", async () => {                                 // a fresh Gemma idea (nothing is posted)
+            const btn = el.querySelector(".aiagain"); btn.disabled = true; btn.textContent = "🤖 thinking…";
+            try {
+              const d = await api("POST", "/api/ai/draft", { kind: "comment", text: it ? it.text : "", user: it ? it.user : "" });
+              el.querySelector(".rtext").value = d.ask ? el.querySelector(".rtext").value : `${it && it.user ? "@" + it.user + " " : ""}${d.reply}`;
+              if (d.ask) alert(`Gemma thinks you should answer this one yourself: ${d.reason}`);
+            } finally { btn.disabled = false; btn.textContent = "🤖 Another idea"; }
+          });
+          b(".simple", async () => { if (it && it.ruleReply) el.querySelector(".rtext").value = it.ruleReply; });
         });
         return items.length;
       }, { empty: { review: "Nothing waiting for you 🎉", planned: "Nothing planned.", replied: "No replies yet.", hidden: "Nothing hidden.", skipped: "Nothing skipped." }[t], more: "Load more", auto: false });
