@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Opening the comment…</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#05060b;color:#eef;font:16px -apple-system,system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}
+a{display:inline-block;margin-top:14px;color:#fff;background:linear-gradient(135deg,#8b7cff,#22d3ee);padding:10px 18px;border-radius:12px;text-decoration:none;font-weight:700}small{color:#99a;display:block;margin-top:14px}</style></head>
+<body><div><b>Opening the comment on Instagram's website…</b>
+<small>Instagram's app can't jump to one comment, so it opens in your browser. If Instagram asks, log in once.</small>
+<a id="go" href="#">Open the comment</a></div>
+<script>
+// "See GIF" -> this page -> Instagram's website at that exact comment (a script redirect stays in the browser;
+// a normal tap would hand the link to the Instagram app, which only opens the post). Only Instagram comment links are allowed.
+var u = new URLSearchParams(location.search).get("u") || "";
+if (/^https:\/\/www\.instagram\.com\/p\/[\w-]+\/c\/\d+\/(r\/\d+\/)?$/.test(u)) {
+  document.getElementById("go").href = u;
+  setTimeout(function () { location.replace(u); }, 250);
+} else document.body.innerHTML = "<div>This link is not an Instagram comment.</div>";
+</script></body></html>

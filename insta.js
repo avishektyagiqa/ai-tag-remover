@@ -12,10 +12,15 @@ const fmtT = (d) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", m
 export const fmtDT = (d) => (isNaN(new Date(d)) ? "" : `${fmtD(d)}, ${fmtT(d)}`);
 // Instagram gives no text for GIF / sticker comments -> say so (tap "Post" / "Open on Instagram" to see it)
 // "See GIF" opens that exact comment in Instagram (instagram.com/p/<code>/c/<comment id>/) - apps get no picture for it
-const commentUrl = (permalink, id) => { const m = String(permalink || "").match(/^https:\/\/www\.instagram\.com\/(?:p|reel|tv)\/([\w-]+)/); return m && /^\d+$/.test(String(id)) ? `https://www.instagram.com/p/${m[1]}/c/${id}/` : null; };
-const ctext = (t, permalink, id) => {
+// Instagram's app ignores the comment part and only opens the post, so the link goes through go.html, which opens
+// Instagram's WEBSITE at that comment (replies: /c/<parent>/r/<reply>/)
+const GO = "https://avishektyagiqa.github.io/ai-tag-remover/go.html?u=";
+const commentUrl = (permalink, id, parent) => { const m = String(permalink || "").match(/^https:\/\/www\.instagram\.com\/(?:p|reel|tv)\/([\w-]+)/);
+  if (!m || !/^\d+$/.test(String(id)) || (parent && !/^\d+$/.test(String(parent)))) return null;
+  return GO + encodeURIComponent(parent ? `https://www.instagram.com/p/${m[1]}/c/${parent}/r/${id}/` : `https://www.instagram.com/p/${m[1]}/c/${id}/`); };
+const ctext = (t, permalink, id, parent) => {
   if (String(t || "").trim()) return esc(t);
-  const u = commentUrl(permalink, id);
+  const u = commentUrl(permalink, id, parent);
   return `<span class="gifc">🎞 GIF / sticker</span>${u ? ` <a class="btn small gifsee" href="${safeUrl(u)}" target="_blank" rel="noopener">See GIF ↗</a>` : ` <small class="hint">(open the post in Instagram to see it)</small>`}`;
 };
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -438,7 +443,7 @@ export function setupComments(root, menu) {
           return `<div class="card cm" data-id="${c.id}">
             <div class="row" style="justify-content:space-between;margin:0"><b>@${esc(c.username || "someone")}</b><span class="hint">${c.timestamp ? fmtDT(c.timestamp) : ""}${c.hidden ? " - hidden" : ""}</span></div>
             <div>${ctext(c.text, m && m.permalink, c.id)}</div>${tag ? `<div class="hint" style="color:${tag[1]}">${tag[0]}</div>` : ""}
-            ${(c.replies?.data || []).map((r) => `<div class="hint" style="margin-left:12px">↳ @${esc(r.username)}: ${ctext(r.text, m && m.permalink, r.id)}</div>`).join("")}
+            ${(c.replies?.data || []).map((r) => `<div class="hint" style="margin-left:12px">↳ @${esc(r.username)}: ${ctext(r.text, m && m.permalink, r.id, c.id)}</div>`).join("")}
             <div class="row">${s.list.map((t) => `<button class="btn small sug">${esc(t)}</button>`).join("")}</div>
             <textarea class="inp rtext" rows="2" placeholder="Write a reply..."></textarea>
             <div class="row"><button class="btn small primary send">Reply</button><button class="btn small hide">${c.hidden ? "Unhide" : "Hide"}</button><button class="btn small del">Delete</button></div></div>`;

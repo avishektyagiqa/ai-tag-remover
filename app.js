@@ -87,7 +87,7 @@ async function openFilterSheet(kind, source, onDone) {
   let cur = getFilter(kind);
   const sh = document.createElement("div"); sh.className = "sheet";
   sh.innerHTML = `<div class="sheet-box fbox">
-    <div style="display:flex;justify-content:space-between;align-items:center"><b>${kind === "item" ? "Filter for this photo" : kind === "plan" ? "Filter for this post" : `Filter for all ${kind === "images" ? "photos" : "videos"}`}</b><button class="btn small primary fdone">Done</button></div>
+    <div class="fhead"><b>${kind === "item" ? "Filter for this photo" : kind === "plan" ? "Filter for this post" : `Filter for all ${kind === "images" ? "photos" : "videos"}`}</b><button class="btn small primary fdone">Done</button></div>
     <div class="fcmp">${source ? `<canvas class="fafter"></canvas><canvas class="fbefore"></canvas><div class="fline"><span></span></div><span class="flab l">Before</span><span class="flab r">After</span>` : `<p class="hint" style="padding:30px 10px;text-align:center">${kind === "plan" ? "Choose photos first" : `Add a ${kind === "images" ? "photo" : "video"} above`} to see the before / after preview.</p>`}</div>
     ${source ? `<div class="hint" style="text-align:center;margin:4px 0 8px">Drag the line to compare before / after</div>` : ""}
     <label class="hint" style="display:flex;align-items:center;gap:10px">Strength <input type="range" class="fstr" min="10" max="100" step="5" style="flex:1"> <span class="fpct"></span></label>
@@ -113,7 +113,7 @@ async function openFilterSheet(kind, source, onDone) {
     const box = $(".fcmp");
     const move = (e) => { const r = box.getBoundingClientRect(); split = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); place(); };
     box.onpointerdown = (e) => { box.setPointerCapture(e.pointerId); move(e); box.onpointermove = move; };
-    box.onpointerup = () => { box.onpointermove = null; };
+    box.onpointerup = box.onpointercancel = () => { box.onpointermove = null; };
   }
   const strip = (group) => FILTERS.filter((f) => f.group === group).map((f) => `<button class="fth${f.id === cur.id ? " on" : ""}" data-id="${f.id}">${thumbBase ? `<canvas></canvas>` : `<span class="fnone"></span>`}<span>${esc(f.name)}</span>${group === "mine" ? `<i class="fdel" title="Delete">✕</i>` : ""}</button>`).join("");
   const fill = () => {
@@ -422,7 +422,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "31";
+export const APP_VERSION = "32";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 if (!native() && "serviceWorker" in navigator) {
@@ -454,7 +454,7 @@ ready().then(() => {
       const out = new File([await c.convertToBlob({ type: "image/jpeg", quality: 0.97 })], file.name || "IMG.jpg", { type: "image/jpeg" }); out.report = file.report; return out;
     },
     pickFilter: async (file, current, done) => {     // the before/after picker for ONE photo (New post / Edit); starts at its own filter
-      localStorage.setItem(FKEY("item"), JSON.stringify(current || { id: "none", strength: 1 }));
+      localStorage.setItem(FKEY("item"), JSON.stringify(current || { id: "none", strength: 0.5 }));   // new filters start at 50% strength
       let src = null; try { if (file && file.type.startsWith("image/")) src = await createImageBitmap(file); } catch (e) {}
       openFilterSheet("item", src, (cur) => { localStorage.removeItem(FKEY("item")); done(cur.id === "none" ? null : { id: cur.id, strength: cur.strength }); });
     },
