@@ -4,6 +4,7 @@
 import { suggest, remember, learn, loadStyle, styleSummary, classify } from "./replies.js";
 import { checkPost, needsAlt, LIMITS } from "./rules.js";
 import { openComposer } from "./composer.js";
+import { openAiPage } from "./ai-ui.js";
 const safeUrl = (u) => (/^https:\/\//i.test(String(u || "")) ? esc(u) : "#");   // only real web links (never javascript: etc.)
 // dates are always shown day/month/year, e.g. 30/11/2026, 7:30 AM
 const p2 = (n) => String(n).padStart(2, "0");
@@ -668,7 +669,7 @@ export function setupAuto(root, menu) {
         <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Pace: <select class="gap"><option value="1">1 reply / min</option><option value="2">1 reply / 2 min</option><option value="3">1 reply / 3 min</option><option value="5">1 reply / 5 min</option></select></span><span>Max ${s.perRun}/hour</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span></div>
         <div class="hint">Style: learned from ${st.style.learnedFrom} of your replies${st.style.learnedAt ? ` (${when(st.style.learnedAt)})` : ""}, ${st.style.approvedRules} of your own answers. Re-learns every Monday 8:00.</div>
         ${st.lastError ? `<div class="hint" style="color:var(--bad)">Last problem: ${esc(st.lastError.message)}</div>` : ""}
-        <div class="row"><button class="btn small check">Check now</button><button class="btn small train">Learn my style now</button>${on ? `<button class="btn small pause">${st.paused ? "Resume today" : "Pause today"}</button>` : ""}</div>
+        <div class="row"><button class="btn small check">Check now</button><button class="btn small train">Learn my style now</button><button class="btn small aibtn">🤖 AI replies</button>${on ? `<button class="btn small pause">${st.paused ? "Resume today" : "Pause today"}</button>` : ""}</div>
         <div class="row nrow">${localStorage.getItem("aitr.pushId") ? `<span class="hint">🔔 Notifications on</span><button class="btn small ntest">Send test</button><button class="btn small noff">Turn off</button>` : `<button class="btn small non">🔔 Turn on notifications</button>`}</div>
         <div class="hint amsg"></div>`;
       for (const [k, v] of Object.entries(st.counts)) { const b = root.querySelector(`.segs [data-tab="${k}"] .n`); if (b) b.textContent = v ? ` ${v}` : ""; }
@@ -688,6 +689,7 @@ export function setupAuto(root, menu) {
         try { let r; do { r = await api("POST", `/api/auto/train?${profiles.q()}`); } while (!r.done); m.textContent = `Learned from ${r.learnedFrom} of your replies ✓`; status(); }
         catch (x) { m.textContent = x.message; }
       };
+      $(".aibtn").onclick = () => openAiPage({ api, profiles, esc });
       $(".gap").value = String(s.gapMin || 2);
       $(".gap").onchange = async (e) => { try { await api("POST", `/api/auto/settings?${profiles.q()}`, { gapMin: +e.target.value, perRun: Math.max(s.perRun, Math.floor(60 / +e.target.value)) }); } catch (x) { alert(x.message); } status(); };
       if ($(".non")) $(".non").onclick = async () => { try { await pushOn(); status(); } catch (x) { alert(x.message); } };
