@@ -711,9 +711,11 @@ export function setupAuto(root, menu) {
     const open = i.permalink ? `<a class="btn small" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener">Post</a>` : "";
     let body = "";
     if (i.action === "review" || ((i.action === "skipped" || i.action === "rejected") && tab === "skipped")) {
-      body = `${i.langPending ? `<div class="hint aiwait">🌐 Checking the language… (refresh in a minute)</div>` : i.aiPending ? `<div class="hint aiwait">🤖 Gemma is writing a reply${i.langName ? ` in ${esc(i.langName)}` : ""}… (refresh in a minute)</div>` : ""}<textarea class="inp rtext" rows="2">${esc(i.reply || "")}</textarea>
-        ${i.langName ? `<div class="hint means">${i.means && !i.aiPending ? `Means: ${esc(String(i.means).replace(/^@[\w.]+\s*/, ""))}` : `Type your reply in English and tap 🌐 Translate`}</div>` : ""}
-        ${i.action === "review" ? `<div class="row">${i.langName ? `<button class="btn small trans">🌐 Translate to ${esc(i.langName)}</button>` : ""}<button class="btn small aiagain">🤖 Another idea</button>${i.ruleReply && i.ruleReply !== i.reply ? `<button class="btn small simple">Simple: ${esc(String(i.ruleReply).replace(/^@[\w.]+\s*/, "").slice(0, 24))}</button>` : ""}</div>` : ""}
+      body = `${i.langPending ? `<div class="hint aiwait">🌐 Checking the language… (refresh in a minute)</div>` : i.aiPending ? `<div class="hint aiwait">🤖 Gemma is writing a reply${i.langName ? ` in ${esc(i.langName)}` : ""}… (refresh in a minute)</div>` : ""}${i.langName ? `<div class="trh lbl">💬 Reply in ${esc(i.langName)} - this is what gets posted</div>` : ""}<textarea class="inp rtext" rows="2">${esc(i.reply || "")}</textarea>
+        ${i.langName && i.action === "review" ? `<div class="trbox enbox"><div class="trh">✏️ The same reply in English - change it here, then tap Translate</div>
+          <textarea class="inp entext" rows="2" placeholder="Write your reply in English…">${esc(i.means && !i.aiPending ? String(i.means).replace(/^@[\w.]+\s*/, "") : "")}</textarea>
+          <div class="row"><button class="btn small trans">🌐 Translate to ${esc(i.langName)}</button></div><div class="hint means"></div></div>` : ""}
+        ${i.action === "review" ? `<div class="row"><button class="btn small aiagain">🤖 Another idea</button>${i.ruleReply && i.ruleReply !== i.reply ? `<button class="btn small simple">Simple: ${esc(String(i.ruleReply).replace(/^@[\w.]+\s*/, "").slice(0, 24))}</button>` : ""}</div>` : ""}
         <div class="row"><button class="btn small primary ok">✓ Approve</button>${i.action === "review" ? `<button class="btn small no">✗ Skip</button>` : ""}${open}</div>`;
     } else if (i.action === "planned" || i.action === "hide-planned") {
       body = i.action === "hide-planned" ? `<div class="reply-line">🙈 Will be hidden (mentions AI)</div>` : `<div class="reply-line">↳ ${esc(i.reply)}</div>`;
@@ -760,19 +762,22 @@ export function setupAuto(root, menu) {
             try {
               const d = await api("POST", "/api/ai/draft", { kind: "comment", text: it ? it.text : "", user: it ? it.user : "", history: it && it.history ? it.history : [], ...(it && it.langName ? { lang: it.langName, en: it.en } : {}) });
               el.querySelector(".rtext").value = d.ask ? el.querySelector(".rtext").value : `${it && it.user ? "@" + it.user + " " : ""}${d.reply}`;
-              if (!d.ask && d.means && el.querySelector(".means")) el.querySelector(".means").textContent = "Means: " + d.means;
+              if (!d.ask && d.means && el.querySelector(".entext")) { el.querySelector(".entext").value = d.means.replace(/^@[\w.]+\s*/, ""); el.querySelector(".means").textContent = ""; }
               if (d.ask) alert(`Gemma thinks you should answer this one yourself: ${d.reason}`);
             } finally { btn.disabled = false; btn.textContent = "🤖 Another idea"; }
           });
-          // other languages: write in English -> 🌐 Translate puts it in their language, and shows what it means (nothing is posted)
-          const mn = el.querySelector(".means"), rt = el.querySelector(".rtext");
-          if (mn && rt) rt.addEventListener("input", () => { mn.textContent = "Changed - tap 🌐 Translate to put it in their language and check it"; });
+          // other languages: change the English box -> 🌐 Translate writes it in their language above, and checks it back (nothing is posted)
+          const mn = el.querySelector(".means"), rt = el.querySelector(".rtext"), en = el.querySelector(".entext");
+          if (mn && en) en.addEventListener("input", () => { mn.textContent = "Changed - tap 🌐 Translate to update the reply above"; });
+          if (mn && rt) rt.addEventListener("input", () => { mn.textContent = "You edited the reply above directly - the English box may not match it any more"; });
           b(".trans", async () => {
+            const txt = (en && en.value.trim()) || "";
+            if (!txt) { alert("Write your reply in English first."); return; }
             const btn = el.querySelector(".trans"), label = btn.textContent; btn.disabled = true; btn.textContent = "🌐 translating…";
             try {
-              const r = await api("POST", "/api/ai/translate", { text: rt.value, to: it ? it.langName : "" });
+              const r = await api("POST", "/api/ai/translate", { text: txt, to: it ? it.langName : "" });
               rt.value = r.text.startsWith("@") || !(it && it.user) ? r.text : `@${it.user} ${r.text}`;
-              if (mn) mn.textContent = r.means ? "Means: " + r.means.replace(/^@[\w.]+\s*/, "") : "Translated ✓";
+              if (mn) mn.textContent = r.means ? `✓ Done. Check - Gemma reads it back as: "${r.means.replace(/^@[\w.]+\s*/, "")}"` : "Translated ✓";
             } finally { btn.disabled = false; btn.textContent = label; }
           });
           b(".simple", async () => { if (it && it.ruleReply) el.querySelector(".rtext").value = it.ruleReply; });
