@@ -422,10 +422,19 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "40";
+export const APP_VERSION = "41";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
-if (!native() && "serviceWorker" in navigator) {
+// Android app (APK 2+): its screens load from the same website as the iPhone app, so it updates by itself too.
+// Only the APK's own phone-level parts need a new APK; APK_NEEDED says which APK the current screens expect.
+const APK_NEEDED = 2;
+const apkVer = native() ? +((navigator.userAgent.match(/AITR-APK\/(\d+)/) || [])[1] || 1) : 0;
+if (apkVer && apkVer < APK_NEEDED) {
+  const n = document.createElement("div"); n.className = "updbar apkbar";
+  n.textContent = "A new Android app (APK) is ready on your laptop: AI-Tag-Remover.apk - install it to keep everything working.";
+  n.onclick = () => n.remove(); document.body.appendChild(n);
+}
+if ((!native() || location.hostname !== "localhost") && "serviceWorker" in navigator) {
   // when a newer version has been downloaded and takes over, reload once so it shows immediately
   let reloaded = false;
   const hadController = !!navigator.serviceWorker.controller;
