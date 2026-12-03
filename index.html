@@ -450,6 +450,34 @@
   .ctip { background:#151a2b; box-shadow:0 0 0 1px rgba(255,255,255,.08), 0 8px 20px -8px rgba(0,0,0,.8); }
   .rbest { background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.06); }
   .verr ul { color:var(--warn); }
+
+  /* ---------- tablets (03/12/2026): wider screen, lists in 2 columns, bigger touch targets ---------- */
+  @media (min-width: 768px) {
+    main { max-width:1080px; padding-left:28px; padding-right:28px; }
+    header { padding-left:28px; padding-right:28px; }
+    .topbar { max-width:1080px; margin:0 auto; }
+    .topbar h1 { font-size:20px; }
+    .pbtn { font-size:14px; max-width:40%; }
+    .tabs { max-width:760px; bottom:calc(env(safe-area-inset-bottom) + 14px); padding:8px; }
+    .tabs button { font-size:12px; max-width:140px; }
+    .tabs button .ic { width:56px; height:34px; }
+    .tabs button svg { width:24px; height:24px; }
+    .block-title { font-size:24px; }
+    .sub { font-size:14px; }
+    .btn.small { padding-top:9px; padding-bottom:9px; font-size:14px; }
+    /* card lists side by side (the "Load more" row sits under the list) */
+    .alist, .plist, .clist, .mlist, .feed, .results { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; align-items:start; }
+    .alist > *, .plist > *, .clist > *, .mlist > *, .feed > *, .results > * { margin:0 !important; }
+    .alist > :not(.card):not(.aitem), .results > :not(.result) { grid-column:1 / -1; }
+    .sheet-box { max-width:720px; }
+    .fcmp canvas, .cmp-stage img, .cmp-stage video { max-height:60vh; }
+    .swipe img { height:240px; }
+  }
+  /* big tablets in landscape: 3 columns for the comment cards */
+  @media (min-width: 1200px) {
+    main, .topbar { max-width:1320px; }
+    .alist { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+  }
 </style>
 </head>
 <body>

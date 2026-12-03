@@ -1,6 +1,6 @@
 // Offline support: the first visit stores every file of the app on the phone; after that the app
 // opens and works with no internet at all. Bump VERSION whenever any app file changes.
-const VERSION = "aitr-v39";
+const VERSION = "aitr-v40";
 const FILES = [
   "./", "./index.html", "./app.js", "./meta.js", "./logo.js", "./video.js", "./tag.js", "./insta.js", "./replies.js", "./filters.js", "./learnfilter.js", "./rules.js", "./composer.js", "./ai-ui.js",
   "./lib/opencv.js", "./lib/mediabunny.min.mjs",
@@ -9,7 +9,9 @@ const FILES = [
 ];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: "reload" = always the fresh file from the server, never a copy the phone kept for a few minutes
+  // (03/12/2026: v39 was stored with some v38 files right after a release, and the app thought it was up to date)
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
