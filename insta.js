@@ -704,14 +704,16 @@ export function setupAuto(root, menu) {
     const pic = i.thumb ? `<img class="athumb" src="${esc(i.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : "";
     const head = `<div style="display:flex;gap:10px">${pic}<div style="flex:1;min-width:0">
         <div style="display:flex;justify-content:space-between;gap:6px"><b>@${esc(i.user)}</b><span class="hint">${i.ai ? `<span class="aibadge">🤖 Gemma</span> ` : ""}${when(i.at)}</span></div>
-        ${i.conv && i.history && i.history.length ? `<div class="convh">${i.history.map((m) => `<div class="${m.fromMe ? "me" : ""}"><b>${m.fromMe ? "you" : "@" + esc(m.user || "")}</b> ${esc(m.text || "") || "(GIF / sticker)"}</div>`).join("")}</div>` : ""}
+        ${i.conv && i.history && i.history.length ? `<div class="convh">${i.history.map((m, k) => `<div class="${m.fromMe ? "me" : ""}"><b>${m.fromMe ? "you" : "@" + esc(m.user || "")}</b> ${esc(m.text || "") || "(GIF / sticker)"}${i.histEn && i.histEn[k] && i.histEn[k] !== m.text ? `<div class="tr">↳ ${esc(i.histEn[k])}</div>` : ""}</div>`).join("")}</div>` : ""}
         <div class="selectable">${i.conv ? `<span class="convtag">🗨️ round ${i.round || 2}/3</span> ` : ""}${ctext(i.text, i.permalink, i.user, i.at)}</div>
+        ${i.langName && i.en ? `<div class="trbox"><div class="trh">🌐 Translation · ${esc(i.langName)} → English</div><span class="selectable">${esc(i.en)}</span></div>` : ""}
         <div class="hint">${esc(i.reason || "")}${i.lang === "hinglish" ? " · Hinglish" : ""}${i.others ? ` · +${i.others} other comment${i.others > 1 ? "s" : ""} from this person (skipped)` : ""}${i.held ? " · used if you skip their chosen one" : ""}${i.error ? ` · <span style="color:var(--bad)">${esc(i.error)}</span>` : ""}</div></div></div>`;
     const open = i.permalink ? `<a class="btn small" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener">Post</a>` : "";
     let body = "";
     if (i.action === "review" || ((i.action === "skipped" || i.action === "rejected") && tab === "skipped")) {
-      body = `${i.aiPending ? `<div class="hint aiwait">🤖 Gemma is writing a reply… (refresh in a minute)</div>` : ""}<textarea class="inp rtext" rows="2">${esc(i.reply || "")}</textarea>
-        ${i.action === "review" ? `<div class="row"><button class="btn small aiagain">🤖 Another idea</button>${i.ruleReply && i.ruleReply !== i.reply ? `<button class="btn small simple">Simple: ${esc(String(i.ruleReply).replace(/^@[\w.]+\s*/, "").slice(0, 24))}</button>` : ""}</div>` : ""}
+      body = `${i.langPending ? `<div class="hint aiwait">🌐 Checking the language… (refresh in a minute)</div>` : i.aiPending ? `<div class="hint aiwait">🤖 Gemma is writing a reply${i.langName ? ` in ${esc(i.langName)}` : ""}… (refresh in a minute)</div>` : ""}<textarea class="inp rtext" rows="2">${esc(i.reply || "")}</textarea>
+        ${i.langName ? `<div class="hint means">${i.means && !i.aiPending ? `Means: ${esc(String(i.means).replace(/^@[\w.]+\s*/, ""))}` : `Type your reply in English and tap 🌐 Translate`}</div>` : ""}
+        ${i.action === "review" ? `<div class="row">${i.langName ? `<button class="btn small trans">🌐 Translate to ${esc(i.langName)}</button>` : ""}<button class="btn small aiagain">🤖 Another idea</button>${i.ruleReply && i.ruleReply !== i.reply ? `<button class="btn small simple">Simple: ${esc(String(i.ruleReply).replace(/^@[\w.]+\s*/, "").slice(0, 24))}</button>` : ""}</div>` : ""}
         <div class="row"><button class="btn small primary ok">✓ Approve</button>${i.action === "review" ? `<button class="btn small no">✗ Skip</button>` : ""}${open}</div>`;
     } else if (i.action === "planned" || i.action === "hide-planned") {
       body = i.action === "hide-planned" ? `<div class="reply-line">🙈 Will be hidden (mentions AI)</div>` : `<div class="reply-line">↳ ${esc(i.reply)}</div>`;
@@ -756,10 +758,22 @@ export function setupAuto(root, menu) {
           b(".aiagain", async () => {                                 // a fresh Gemma idea (nothing is posted)
             const btn = el.querySelector(".aiagain"); btn.disabled = true; btn.textContent = "🤖 thinking…";
             try {
-              const d = await api("POST", "/api/ai/draft", { kind: "comment", text: it ? it.text : "", user: it ? it.user : "", history: it && it.history ? it.history : [] });
+              const d = await api("POST", "/api/ai/draft", { kind: "comment", text: it ? it.text : "", user: it ? it.user : "", history: it && it.history ? it.history : [], ...(it && it.langName ? { lang: it.langName, en: it.en } : {}) });
               el.querySelector(".rtext").value = d.ask ? el.querySelector(".rtext").value : `${it && it.user ? "@" + it.user + " " : ""}${d.reply}`;
+              if (!d.ask && d.means && el.querySelector(".means")) el.querySelector(".means").textContent = "Means: " + d.means;
               if (d.ask) alert(`Gemma thinks you should answer this one yourself: ${d.reason}`);
             } finally { btn.disabled = false; btn.textContent = "🤖 Another idea"; }
+          });
+          // other languages: write in English -> 🌐 Translate puts it in their language, and shows what it means (nothing is posted)
+          const mn = el.querySelector(".means"), rt = el.querySelector(".rtext");
+          if (mn && rt) rt.addEventListener("input", () => { mn.textContent = "Changed - tap 🌐 Translate to put it in their language and check it"; });
+          b(".trans", async () => {
+            const btn = el.querySelector(".trans"), label = btn.textContent; btn.disabled = true; btn.textContent = "🌐 translating…";
+            try {
+              const r = await api("POST", "/api/ai/translate", { text: rt.value, to: it ? it.langName : "" });
+              rt.value = r.text.startsWith("@") || !(it && it.user) ? r.text : `@${it.user} ${r.text}`;
+              if (mn) mn.textContent = r.means ? "Means: " + r.means.replace(/^@[\w.]+\s*/, "") : "Translated ✓";
+            } finally { btn.disabled = false; btn.textContent = label; }
           });
           b(".simple", async () => { if (it && it.ruleReply) el.querySelector(".rtext").value = it.ruleReply; });
         });
