@@ -604,8 +604,34 @@ export function setupMessages(root, menu) {
 // iPhone: works in the home-screen app (iOS 16.4+). The helper sends an empty push; the app's
 // service worker fetches the text (e.g. "3 comments need your OK") and shows it.
 const b64uToBytes = (s) => { const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+// Android app (APK 3+, 04/12/2026): Firebase Cloud Messaging through the app's push plugin.
+const fcmPlugin = () => native() && window.Capacitor.Plugins.PushNotifications;
+function fcmToken(P) {
+  return new Promise(async (res, rej) => {
+    const t = setTimeout(() => rej(new Error("The phone didn't answer - check the internet and try again.")), 25000);
+    const a = await P.addListener("registration", (x) => { clearTimeout(t); a.remove(); res(x.value); });
+    const b = await P.addListener("registrationError", (e) => { clearTimeout(t); b.remove(); rej(new Error("Android refused notifications: " + (e.error || "unknown"))); });
+    P.register().catch(rej);
+  });
+}
+async function pushOnAndroid() {
+  const P = fcmPlugin();
+  if (!P) throw new Error("Install the new Android app (AI-Tag-Remover.apk from your laptop) to get notifications here.");
+  const { android } = await api("GET", "/api/push/key");
+  if (!android) throw new Error("Android notifications aren't set up on the helper yet.");
+  if ((await P.requestPermissions()).receive !== "granted") throw new Error("Notifications were not allowed. Allow them in Android Settings → Apps → AI Tag Remover → Notifications.");
+  await P.createChannel({ id: "alerts", name: "Comments that need you", importance: 4, visibility: 1 }).catch(() => {});
+  const { id } = await api("POST", "/api/push/fcm", { token: await fcmToken(P), name: /Mobile/.test(navigator.userAgent) ? "Android phone" : "Android tablet" });
+  localStorage.setItem("aitr.pushId", id);
+}
+if (fcmPlugin()) {
+  // tapping a notification opens that part of the app; the token is refreshed each time the app opens
+  fcmPlugin().addListener("pushNotificationActionPerformed", (a) => { const u = a.notification?.data?.url; if (u) location.href = new URL(u.replace(/^\//, ""), location.href).href; });
+  const id = localStorage.getItem("aitr.pushId");
+  if (id) fcmToken(fcmPlugin()).then((token) => api("POST", "/api/push/fcm", { token, id })).catch(() => {});
+}
 async function pushOn() {
-  if (native()) throw new Error("Notifications work in the iPhone home-screen app. In this Android app they aren't available yet.");
+  if (native()) return pushOnAndroid();
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) throw new Error("This browser can't receive notifications. On iPhone, open the app from its Home Screen icon (iOS 16.4 or newer).");
   const perm = await Notification.requestPermission();
   if (perm !== "granted") throw new Error("Notifications were not allowed. You can allow them in iPhone Settings → Notifications → AI Tag Remover.");
@@ -620,6 +646,7 @@ async function pushOn() {
 async function pushOff() {
   const id = localStorage.getItem("aitr.pushId"); localStorage.removeItem("aitr.pushId");
   if (id) await api("POST", "/api/push/unsubscribe", { id }).catch(() => {});
+  if (fcmPlugin()) { await fcmPlugin().unregister().catch(() => {}); return; }
   const reg = await navigator.serviceWorker.ready.catch(() => null), sub = reg && (await reg.pushManager.getSubscription());
   if (sub) await sub.unsubscribe().catch(() => {});
 }
@@ -645,7 +672,7 @@ export function setupAuto(root, menu) {
   let tab = "review", lp = null, st = null;
   const HELP = {
     review: "Comments the bot isn't sure about. Edit the reply if you like, then ✓ to approve or ✗ to skip. Nothing here is posted without your ✓.",
-    planned: "Replies the bot will post at the next hourly check (only while auto-reply is ON). ✗ cancels one; Post now sends it right away.",
+    planned: "Replies the bot will post in the next few minutes (about 1-2 min after the comment, one at a time, 8 AM - 11 PM). ✗ cancels one; Post now sends it right away.",
     replied: "What the bot replied. These stay here until you remove them. \"Remove from list\" / Clear all only tidy this list; Undo deletes the reply from Instagram.",
     hidden: "Comments hidden because they mention AI or look like spam (bots, promo / collab offers, crypto). Unhide shows them again.",
     skipped: "Not replied: rude, only tagging friends, people already answered on that post, extra comments from the same person, or skipped by you. You can still reply to one with ✓.",
@@ -663,7 +690,7 @@ export function setupAuto(root, menu) {
       $(".astatus").innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
           <div><b>Auto-reply is ${on ? (st.paused ? "paused today" : "ON") : "OFF"}</b>
-            <div class="hint">${on ? (st.paused ? `Back tomorrow at ${s.startHour}:00.` : `Checks every hour, ${s.startHour}:00-${s.endHour}:00 (India time). Next check: ${st.nextCheck || "-"}`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
+            <div class="hint">${on ? (st.paused ? `Back tomorrow at ${s.startHour}:00.` : `Looks for new comments every 2 minutes and replies 8:00-${s.endHour + 1}:00 (India time). Comments that need you get a notification 8 AM - 10 PM; the night ones wait until 8 AM.`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
           <input type="checkbox" class="ena" ${on ? "checked" : ""}>
         </div>
         <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Pace: <select class="gap"><option value="1">1 reply / min</option><option value="2">1 reply / 2 min</option><option value="3">1 reply / 3 min</option><option value="5">1 reply / 5 min</option></select></span><span>Max ${s.perRun}/hour</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span></div>
@@ -750,7 +777,7 @@ export function setupAuto(root, menu) {
           const id = el.dataset.id, op = (name, body) => api("POST", `/api/auto/items/${id}/${name}?${profiles.q()}`, body);
           const done = (msg) => { el.style.opacity = 0.45; el.querySelectorAll("button,textarea").forEach((b) => (b.disabled = true)); el.insertAdjacentHTML("beforeend", `<div class="hint">${msg}</div>`); status(); };
           const b = (sel, fn) => { const x = el.querySelector(sel); if (x) x.onclick = async () => { try { await fn(); } catch (e) { alert(e.message); } }; };
-          b(".ok", async () => { await op("approve", { reply: el.querySelector(".rtext").value }); done("Approved ✓ - will be posted at the next hourly check"); });
+          b(".ok", async () => { await op("approve", { reply: el.querySelector(".rtext").value }); done("Approved ✓ - will be posted in a minute or two (8 AM - 11 PM)"); });
           b(".no", async () => { const r = await op(el.querySelector(".now") ? "cancel" : "skip"); done(r.fallback ? "Skipped ✓ - their next-best comment on this post was picked instead (see Planned / Needs OK)" : "Skipped ✓"); });
           b(".now", async () => { if (!confirm("Post this on Instagram now?")) return; await op("post-now"); done("Done ✓"); });
           b(".undo", async () => { if (!confirm("Delete this reply from Instagram?")) return; await op("undo"); done("Reply deleted ✓"); });
