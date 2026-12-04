@@ -672,7 +672,7 @@ export function setupAuto(root, menu) {
   let tab = "review", lp = null, st = null;
   const HELP = {
     review: "Comments the bot isn't sure about. Edit the reply if you like, then ✓ to approve or ✗ to skip. Nothing here is posted without your ✓.",
-    planned: "Replies the bot will post in the next few minutes (about 1-2 min after the comment, one at a time, 8 AM - 11 PM). ✗ cancels one; Post now sends it right away.",
+    planned: "Replies the bot will post in the next few minutes (1-2 minutes after the helper finds the comment, one at a time, 8 AM - 11 PM). ✗ cancels one; Post now sends it right away.",
     replied: "What the bot replied. These stay here until you remove them. \"Remove from list\" / Clear all only tidy this list; Undo deletes the reply from Instagram.",
     hidden: "Comments hidden because they mention AI or look like spam (bots, promo / collab offers, crypto). Unhide shows them again.",
     skipped: "Not replied: rude, only tagging friends, people already answered on that post, extra comments from the same person, or skipped by you. You can still reply to one with ✓.",
@@ -690,7 +690,7 @@ export function setupAuto(root, menu) {
       $(".astatus").innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
           <div><b>Auto-reply is ${on ? (st.paused ? "paused today" : "ON") : "OFF"}</b>
-            <div class="hint">${on ? (st.paused ? `Back tomorrow at ${s.startHour}:00.` : `Looks for new comments every 2 minutes and replies 8:00-${s.endHour + 1}:00 (India time). Comments that need you get a notification 8 AM - 10 PM; the night ones wait until 8 AM.`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
+            <div class="hint">${on ? (st.paused ? `Back tomorrow at ${s.startHour}:00.` : `Looks for new comments every 15 minutes and replies 8:00-${s.endHour + 1}:00 (India time). Comments that need you get a notification 8 AM - 10 PM; the night ones wait until 8 AM.`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
           <input type="checkbox" class="ena" ${on ? "checked" : ""}>
         </div>
         <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Pace: <select class="gap"><option value="1">1 reply / min</option><option value="2">1 reply / 2 min</option><option value="3">1 reply / 3 min</option><option value="5">1 reply / 5 min</option></select></span><span>Max ${s.perRun}/hour</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span></div>
