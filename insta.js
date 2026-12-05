@@ -673,9 +673,9 @@ export function setupAuto(root, menu) {
   const HELP = {
     review: "Comments the bot isn't sure about. Edit the reply if you like, then ✓ to approve or ✗ to skip. Nothing here is posted without your ✓.",
     planned: "Replies the bot will post in the next few minutes (1-2 minutes after the helper finds the comment, one at a time, 8 AM - 11 PM). ✗ cancels one; Post now sends it right away.",
-    replied: "What the bot replied. These stay here until you remove them. \"Remove from list\" / Clear all only tidy this list; Undo deletes the reply from Instagram.",
-    hidden: "Comments hidden because they mention AI or look like spam (bots, promo / collab offers, crypto). Unhide shows them again.",
-    skipped: "Not replied: rude, only tagging friends, people already answered on that post, extra comments from the same person, or skipped by you. You can still reply to one with ✓.",
+    replied: "Today's replies. The list starts fresh every night at 11:30 PM (the helper still remembers them, so nobody gets a second reply). Undo deletes a reply from Instagram.",
+    hidden: "Comments hidden because they mention AI or look like spam (bots, promo / collab offers, crypto). Unhide shows them again. Cleared every night at 11:30 PM.",
+    skipped: "Not replied: rude, only tagging friends, people already answered on that post, extra comments from the same person, or skipped by you. You can still reply to one with ✓. Cleared every night at 11:30 PM (they are never answered later by themselves).",
   };
   const when = (t) => (t ? fmtDT(t) : "");
 
@@ -787,7 +787,8 @@ export function setupAuto(root, menu) {
           b(".aiagain", async () => {                                 // a fresh Gemma idea (nothing is posted)
             const btn = el.querySelector(".aiagain"); btn.disabled = true; btn.textContent = "🤖 thinking…";
             try {
-              const d = await api("POST", "/api/ai/draft", { kind: "comment", text: it ? it.text : "", user: it ? it.user : "", history: it && it.history ? it.history : [], ...(it && it.langName ? { lang: it.langName, en: it.en } : {}) });
+              const d = await api("POST", "/api/ai/draft", { kind: "comment", text: it ? it.text : "", user: it ? it.user : "", history: it && it.history ? it.history : [], ...(it && it.langName ? { lang: it.langName, en: it.en } : {}),
+                avoid: [el.querySelector(".rtext").value, ...items.filter((x) => it && x.media === it.media && x.id !== it.id && x.reply).map((x) => x.reply)].slice(0, 20) });
               el.querySelector(".rtext").value = d.ask ? el.querySelector(".rtext").value : `${it && it.user ? "@" + it.user + " " : ""}${d.reply}`;
               if (!d.ask && d.means && el.querySelector(".entext")) { el.querySelector(".entext").value = d.means.replace(/^@[\w.]+\s*/, ""); el.querySelector(".means").textContent = ""; }
               if (d.ask) alert(`Gemma thinks you should answer this one yourself: ${d.reason}`);
