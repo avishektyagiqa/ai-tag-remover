@@ -738,11 +738,12 @@ export function setupAuto(root, menu) {
     const open = i.permalink ? `<a class="btn small" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener">Post</a>` : "";
     let body = "";
     if (i.action === "review" || ((i.action === "skipped" || i.action === "rejected") && tab === "skipped")) {
-      body = `${i.langPending ? `<div class="hint aiwait">🌐 Checking the language… (refresh in a minute)</div>` : i.aiPending ? `<div class="hint aiwait">🤖 Gemma is writing a reply${i.langName ? ` in ${esc(i.langName)}` : ""}… (refresh in a minute)</div>` : ""}${i.langName ? `<div class="trh lbl">💬 Reply in ${esc(i.langName)} - this is what gets posted</div>` : ""}<textarea class="inp rtext" rows="2">${esc(i.reply || "")}</textarea>
+      body = `${i.langPending ? `<div class="hint aiwait">🌐 Checking the language… <button class="btn small refresh">↻ Refresh</button></div>` : i.aiPending ? `<div class="hint aiwait">🤖 Gemma is writing a reply${i.langName ? ` in ${esc(i.langName)}` : ""}… <button class="btn small refresh">↻ Refresh</button></div>` : ""}${i.langName ? `<div class="trh lbl">💬 Reply in ${esc(i.langName)} - this is what gets posted</div>` : ""}<textarea class="inp rtext" rows="2">${esc(i.reply || "")}</textarea>
         ${i.langName && i.action === "review" ? `<div class="trbox enbox"><div class="trh">✏️ The same reply in English - change it here, then tap Translate</div>
           <textarea class="inp entext" rows="2" placeholder="Write your reply in English…">${esc(i.means && !i.aiPending ? String(i.means).replace(/^@[\w.]+\s*/, "") : "")}</textarea>
           <div class="row"><button class="btn small trans">🌐 Translate to ${esc(i.langName)}</button></div><div class="hint means"></div></div>` : ""}
-        ${i.action === "review" ? `<div class="row"><button class="btn small aiagain">🤖 Another idea</button>${i.ruleReply && i.ruleReply !== i.reply ? `<button class="btn small simple">Simple: ${esc(String(i.ruleReply).replace(/^@[\w.]+\s*/, "").slice(0, 24))}</button>` : ""}</div>` : ""}
+        ${i.action === "review" ? `<div class="row"><button class="btn small aiagain">🤖 Another idea</button>${i.ruleReply && i.ruleReply !== i.reply ? `<button class="btn small simple">Simple: ${esc(String(i.ruleReply).replace(/^@[\w.]+\s*/, "").slice(0, 24))}</button>` : ""}</div>
+        ${!i.aiPending && !i.aiAsk && !i.langName && i.ai ? `<div class="alts">${(i.alts || []).length ? `<div class="trh">💡 Or tap one of these:</div>${i.alts.map((a) => `<button class="altbtn">${esc(String(a).replace(/^@[\w.]+\s*/, ""))}</button>`).join("")}` : i.altsPending ? `<div class="hint aiwait">💡 Gemma is writing 2 more ideas… <button class="btn small refresh">↻ Refresh</button></div>` : ""}</div>` : ""}` : ""}
         <div class="row"><button class="btn small primary ok">✓ Approve</button>${i.action === "review" ? `<button class="btn small no">✗ Skip</button>` : ""}${open}</div>`;
     } else if (i.action === "planned" || i.action === "hide-planned") {
       body = i.action === "hide-planned" ? `<div class="reply-line">🙈 Will be hidden (mentions AI)</div>` : `<div class="reply-line">↳ ${esc(i.reply)}</div>`;
@@ -808,6 +809,11 @@ export function setupAuto(root, menu) {
               if (mn) mn.textContent = r.means ? `✓ Done. Check - Gemma reads it back as: "${r.means.replace(/^@[\w.]+\s*/, "")}"` : "Translated ✓";
             } finally { btn.disabled = false; btn.textContent = label; }
           });
+          el.querySelectorAll(".refresh").forEach((x) => (x.onclick = () => { x.disabled = true; x.textContent = "↻ …"; load(); status(); }));
+          el.querySelectorAll(".altbtn").forEach((x) => (x.onclick = () => {         // tap a suggestion: it goes into the reply box (the old text takes its place)
+            const rt2 = el.querySelector(".rtext"), at = it && it.user ? "@" + it.user + " " : "", old = rt2.value.replace(/^@[\w.]+\s*/, "");
+            rt2.value = at + x.textContent; x.textContent = old;
+          }));
           b(".simple", async () => { if (it && it.ruleReply) el.querySelector(".rtext").value = it.ruleReply; });
         });
         return items.length;
