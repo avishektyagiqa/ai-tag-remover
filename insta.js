@@ -730,7 +730,7 @@ export function setupAuto(root, menu) {
   function card(i) {
     const pic = i.thumb ? `<img class="athumb" src="${esc(i.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : "";
     const head = `<div style="display:flex;gap:10px">${pic}<div style="flex:1;min-width:0">
-        <div style="display:flex;justify-content:space-between;gap:6px"><b>@${esc(i.user)}</b><span class="hint">${i.ai ? `<span class="aibadge">🤖 Gemma</span> ` : ""}${when(i.at)}</span></div>
+        <div class="ahead"><b class="auser">@${esc(i.user)}</b><span class="hint ameta">${i.ai ? `<span class="aibadge">🤖 Gemma</span> ` : ""}${when(i.at)}</span></div>
         ${i.conv && i.history && i.history.length ? `<div class="convh">${i.history.map((m, k) => `<div class="${m.fromMe ? "me" : ""}"><b>${m.fromMe ? "you" : "@" + esc(m.user || "")}</b> ${esc(m.text || "") || "(GIF / sticker)"}${i.histEn && i.histEn[k] && i.histEn[k] !== m.text ? `<div class="tr">↳ ${esc(i.histEn[k])}</div>` : ""}</div>`).join("")}</div>` : ""}
         <div class="selectable">${i.conv ? `<span class="convtag">🗨️ round ${i.round || 2}/3</span> ` : ""}${ctext(i.text, i.permalink, i.user, i.at)}</div>
         ${i.langName && i.en ? `<div class="trbox"><div class="trh">🌐 Translation · ${esc(i.langName)} → English</div><span class="selectable">${esc(i.en)}</span></div>` : ""}
