@@ -922,6 +922,25 @@ export function followerStats(f) {      // pure maths, also used by the tests
   };
   return { start, end, gain, first, today, between };
 }
+const h12 = (h) => { const x = ((h % 24) + 24) % 24; return `${x % 12 === 0 ? 12 : x % 12} ${x < 12 ? "AM" : "PM"}`; };
+const t12 = (hf) => { const h = Math.floor(hf), m = Math.round((hf - h) * 60); return m ? `${h12(h).split(" ")[0]}:${String(m).padStart(2, "0")} ${h12(h).split(" ")[1]}` : h12(h); };
+// a day on a real clock: x = time of day (12 AM .. 12 AM), a dot on each count; gaps of more than an hour dashed
+function daySvg(pts) {   // pts: [{h (0..24), v, now?}]
+  const W = 320, Hh = 140, L = 8, R = 44, pad = 18, vals = pts.map((p) => p.v), lo = Math.min(...vals), hi = Math.max(...vals), span = Math.max(1, hi - lo);
+  const x = (h) => L + ((W - L - R) * h) / 24, y = (v) => 14 + (Hh - pad - 26) * (1 - (v - lo) / span);
+  let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img"><line x1="4" x2="${W - 4}" y1="${Hh - pad}" y2="${Hh - pad}" class="axis"/>`;
+  for (const t of [0, 6, 12, 18, 24]) s += `<line x1="${x(t)}" x2="${x(t)}" y1="${Hh - pad}" y2="${Hh - pad + 3}" class="axis"/><text x="${x(t)}" y="${Hh - 4}" class="tick" text-anchor="${t === 0 ? "start" : t === 24 ? "end" : "middle"}">${h12(t)}</text>`;
+  const area = `M${x(pts[0].h)},${Hh - pad} ` + pts.map((p) => `L${x(p.h).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ") + ` L${x(pts[pts.length - 1].h)},${Hh - pad} Z`;
+  s += `<path d="${area}" fill="${CH}" opacity=".1"/>`;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], dashed = b.h - a.h > 1.01;
+    s += `<line x1="${x(a.h).toFixed(1)}" y1="${y(a.v).toFixed(1)}" x2="${x(b.h).toFixed(1)}" y2="${y(b.v).toFixed(1)}" stroke="${CH}" stroke-width="2" stroke-linecap="round"${dashed ? ' stroke-dasharray="4 4" opacity=".6"' : ""}/>`;
+  }
+  pts.forEach((p, i) => { const last = i === pts.length - 1; s += `<circle cx="${x(p.h).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${last ? 4.5 : 3}" fill="${CH}" stroke="var(--panel)" stroke-width="${last ? 2 : 1}"/>`; });
+  const lp = pts[pts.length - 1];
+  s += `<text x="${x(lp.h) + 7}" y="${y(lp.v) + 4}" class="val">${esc(Number(lp.v).toLocaleString())}</text>`;
+  return { svg: s + `</svg>`, pts: pts.map((p) => ({ x: x(p.h), label: `${p.now ? "now (" + t12(p.h) + ")" : p.h === 24 ? "11:59 PM" : h12(p.h)}: ${Number(p.v).toLocaleString()} followers` })) };
+}
 function followersCard(el, f) {
   const S = followerStats(f), KINDS = [["day", "Day"], ["week", "Week"], ["month", "Month"], ["year", "Year"], ["all", "All"]];
   let kind = localStorage.getItem("dashPeriod") || "day"; if (!KINDS.some((k) => k[0] === kind)) kind = "day";
@@ -936,19 +955,32 @@ function followersCard(el, f) {
     const prevName = { day: a === S.today ? "yesterday" : "the day before", week: "the week before", month: "the month before", year: "the year before" }[kind];
     const atEnd = cur ? f.now : S.end(b);
     // charts
-    let line = null, bars = null, barTitle = "", lineTitle = "Total followers";
+    let line = null, bars = null, barTitle = "", lineTitle = "Total followers", dayGap = "";
     if (kind === "day") {
-      const hrs = (f.hours || []).filter((h) => h[0].startsWith(a) && h[1] != null);
-      const endPt = cur ? ["now", f.now] : S.end(a) != null ? ["24:00", S.end(a)] : null;
-      const pts = [...hrs.map((h) => [`${+h[0].slice(11)}:00`, h[1]]), ...(endPt && endPt[1] != null ? [endPt] : [])];
-      if (pts.length >= 2) line = lineSvg(pts, (v) => Number(v).toLocaleString());
+      // 10/12/2026: the day graph runs 12 AM -> 11:59 PM on a real clock; a dot on every counted hour, 12-hour times.
+      // The 12 AM point is the day's first count (taken at midnight). Hours with no count = dashed line, no bar.
+      const hrs = (f.hours || []).filter((h) => h[0].startsWith(a) && h[1] != null).map((h) => ({ h: +h[0].slice(11), v: h[1] }));
+      if (S.start[a] != null && !hrs.some((x) => x.h === 0)) hrs.unshift({ h: 0, v: S.start[a] });
+      const nowH = (((f.at || Date.now()) + 5.5 * 3600000) % 86400000) / 3600000;
+      const endPt = cur ? (f.now != null ? { h: Math.max(nowH, hrs.length ? hrs[hrs.length - 1].h : 0), v: f.now, now: true } : null) : S.end(a) != null ? { h: 24, v: S.end(a) } : null;
+      const pts = [...hrs, ...(endPt ? [endPt] : [])];
+      if (pts.length >= 2) line = daySvg(pts);
       lineTitle = "Followers through the day";
-      if (hrs.length) {
-        const hv = hrs.map((h, i) => (i + 1 < hrs.length ? hrs[i + 1][1] : endPt ? endPt[1] : null) - h[1]);
-        bars = signedBarsSvg(hv, hrs.map((h) => String(+h[0].slice(11))), (v) => `${sgn(v)} followers`, Math.max(1, Math.ceil(hrs.length / 8)));
-        bars.pts = bars.pts.map((p, i) => ({ ...p, label: `${+hrs[i][0].slice(11)}:00–${+hrs[i][0].slice(11) + 1}:00: ${sgn(hv[i])}` }));
+      const hv = [], hl = [], tips = [];
+      const lastH = cur ? Math.floor(nowH) : 23;
+      for (let h = 0; h <= lastH; h++) {
+        const p0 = hrs.find((x) => x.h === h), p1 = h === lastH && endPt ? endPt : hrs.find((x) => x.h === h + 1);
+        const v = p0 && p1 ? p1.v - p0.v : null;
+        hv.push(v); hl.push(h % 3 === 0 ? h12(h).replace(" ", "") : "");
+        tips.push(`${h12(h)}–${h === lastH && cur ? "now" : h12(h + 1)}: ${v == null ? "not counted" : sgn(v)}`);
+      }
+      if (hv.some((v) => v != null)) {
+        bars = signedBarsSvg(hv, hl, (v) => `${sgn(v)} followers`, 1);
+        bars.pts = bars.pts.map((p, i) => ({ ...p, label: tips[i] }));
         barTitle = "Gained each hour";
       }
+      const gap = hv.some((v) => v == null) && hrs.length;
+      dayGap = gap ? "Dashed line / missing bars = hours that weren't counted (hour-by-hour counting started 08/12/2026 at 1 PM)." : "";
     } else {
       let buckets = [];                  // {label, tip, v, endV}
       if (kind === "week" || kind === "month") {
@@ -970,11 +1002,11 @@ function followersCard(el, f) {
       <div class="fnav"><button class="btn small fb" ${canBack ? "" : "disabled"} aria-label="Earlier">◀</button><b>${esc(title)}</b><button class="btn small ff" ${canFwd ? "" : "disabled"} aria-label="Later">▶</button></div>
       <div class="fsum"><b class="${g.v > 0 ? "up" : g.v < 0 ? "down" : ""}">${sgn(g.v)}</b><span>gained${g.from && g.from > a ? ` (counted from ${dmy(g.from)})` : ""}${prev.v != null ? ` · ${prevName} ${sgn(prev.v)}` : ""}</span>
         <b>${atEnd == null ? "–" : atEnd.toLocaleString()}</b><span>${cur ? "followers now" : "followers at the end"}</span></div>
-      ${line ? chartBox(lineTitle, kind === "day" ? "Counted on the hour, India time" : "At the end of each day" + (kind === "year" || kind === "all" ? " / month" : ""), line) : kind === "day" ? `<div class="hint" style="margin-top:6px">${a < dAdd(S.today, -34) ? "Hour-by-hour counts are kept for 35 days." : "The hourly graph fills in as the day goes - the helper counts on every hour."}</div>` : ""}
+      ${line ? chartBox(lineTitle, kind === "day" ? "12 AM to 11:59 PM, a dot for every hour (India time)" + (dayGap ? `<br>${dayGap}` : "") : "At the end of each day" + (kind === "year" || kind === "all" ? " / month" : ""), line) : kind === "day" ? `<div class="hint" style="margin-top:6px">${a < dAdd(S.today, -34) ? "Hour-by-hour counts are kept for 35 days." : "The hourly graph fills in as the day goes - the helper counts on every hour."}</div>` : ""}
       ${bars ? `<div class="fbars">${chartBox(barTitle, "Tap a bar for the number · faded = lost followers", bars)}</div>` : ""}
       ${rows.length ? `<details class="fdays"><summary>Every day (${rows.length})</summary><table><tr><th>Date</th><th>Followers</th><th>Gained</th></tr>${rows.map((d) => `<tr data-d="${d}"><td>${WD[dow(d)]} ${dmy(d)}</td><td>${S.end(d) == null ? "–" : S.end(d).toLocaleString()}</td><td class="${S.gain(d) > 0 ? "up" : S.gain(d) < 0 ? "down" : ""}">${sgn(S.gain(d))}</td></tr>`).join("")}</table></details>` : ""}
       <label class="flook hint">Go to a day <input type="date" min="${S.first}" max="${S.today}" value="${kind === "day" ? a : ""}"></label>
-      <div class="hint" style="margin-top:6px">A day runs 00:00–23:59, a week Sunday–Saturday (India time). Counting started ${dmy(S.first)}.</div>`;
+      <div class="hint" style="margin-top:6px">A day runs 12 AM–11:59 PM, a week Sunday–Saturday (India time). Counting started ${dmy(S.first)}.</div>`;
     el.querySelectorAll("[data-k]").forEach((x) => (x.onclick = () => { kind = x.dataset.k; localStorage.setItem("dashPeriod", kind); anchor = S.today; render(); }));
     el.querySelector(".fb").onclick = () => { anchor = prevAnchor; render(); };
     el.querySelector(".ff").onclick = () => { anchor = dAdd(b, 1); render(); };
@@ -1047,9 +1079,9 @@ export function setupDashboard(root, menu, go = () => {}) {
     // ---- best times
     if (bt && bt.ranked) {
       const hours = Array.from({ length: 16 }, (_, i) => i + 8), score = Object.fromEntries(bt.ranked.map((r) => [r.hour, r.score]));
-      const tb = barsSvg(hours.map((h) => Math.round(score[h] || 0)), hours.map((h) => String(h)), () => "best", 3);
-      $(".dtimes").innerHTML = chartBox("Best times to post", `India time · your best: ${bt.hours.map((h) => h + ":00").join(", ")} · from ${bt.basedOn} posts`, tb);
-      chartTip($(".dtimes .cwrap"), tb.pts.map((p, i) => ({ ...p, label: `${hours[i]}:00 - ${score[hours[i]] ? (bt.hours.includes(hours[i]) ? "one of your best" : "ok") : "few posts"}` })));
+      const tb = barsSvg(hours.map((h) => Math.round(score[h] || 0)), hours.map((h) => h12(h).replace(" ", "")), () => "best", 3);
+      $(".dtimes").innerHTML = chartBox("Best times to post", `India time · your best: ${bt.hours.map((h) => h12(h)).join(", ")} · from ${bt.basedOn} posts`, tb);
+      chartTip($(".dtimes .cwrap"), tb.pts.map((p, i) => ({ ...p, label: `${h12(hours[i])} - ${score[hours[i]] ? (bt.hours.includes(hours[i]) ? "one of your best" : "ok") : "few posts"}` })));
     } else $(".dtimes").innerHTML = `<div class="ctitle">Best times to post</div><div class="hint">Not available right now.</div>`;
     // ---- what's next
     const up = posts.filter((p) => p.status === "scheduled").sort((a, b) => a.publishAt - b.publishAt), failed = posts.filter((p) => p.status === "failed").length;
