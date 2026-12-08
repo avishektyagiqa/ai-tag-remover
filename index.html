@@ -196,6 +196,8 @@
   .fsum { display:grid; grid-template-columns:auto 1fr; align-items:baseline; gap:2px 8px; margin:4px 0 2px; }
   .fsum b { font-size:24px; font-weight:800; } .fsum span { color:var(--muted); font-size:13px; }
   .fsum b.up, .fdays .up, .fday b.up { color:var(--ok); } .fsum b.down, .fdays .down, .fday b.down { color:var(--bad); }
+  .fnav { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:2px 0 6px; } .fnav b { font-size:15px; text-align:center; flex:1; }
+  .fnav .btn { min-width:44px; } .fnav .btn:disabled { opacity:.3; } .fdays tr[data-d] { cursor:pointer; }
   .fdays { margin-top:10px; } .fdays summary { cursor:pointer; color:var(--accent); font-weight:600; font-size:14px; padding:4px 0; }
   .fdays table { width:100%; border-collapse:collapse; font-size:13px; margin-top:4px; }
   .fdays th { text-align:left; color:var(--muted); font-weight:600; padding:4px 2px; border-bottom:1px solid var(--line); }

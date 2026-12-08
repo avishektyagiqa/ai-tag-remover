@@ -655,24 +655,51 @@ export function cropTo(im, shape) {
 // Lanczos, then back-projection (the big picture is corrected until shrinking it gives back the original
 // exactly - recovers real sharpness), then edge sharpening clamped to the local light/dark range (no halos).
 export const UPSCALE_MAX = 4096;
-export function upscaleHD(im, factor) {
-  let k = Math.min(factor, UPSCALE_MAX / Math.max(im.w, im.h));
-  const nw = Math.round(im.w * k), nh = Math.round(im.h * k), big = new cv.Size(nw, nh), small = new cv.Size(im.w, im.h);
-  if (k <= 1.01) return im;
-  const s8 = u8c3(im), src = new cv.Mat(); s8.convertTo(src, cv.CV_32FC3); s8.delete();
-  const pre = new cv.Mat(); cv.bilateralFilter(src, pre, 5, 12, 2, cv.BORDER_REFLECT);   // calm JPEG blocks first
+function hdCore(src, nw, nh, w, h, calmed = false) {     // src: CV_32FC3 (w x h) -> CV_8UC3 (nw x nh)
+  const big = new cv.Size(nw, nh), small = new cv.Size(w, h);
+  const pre = new cv.Mat(); if (calmed) src.copyTo(pre); else cv.bilateralFilter(src, pre, 5, 12, 2, cv.BORDER_REFLECT);   // calm JPEG / video blocks first
   const up = new cv.Mat(); cv.resize(pre, up, big, 0, 0, cv.INTER_LANCZOS4);
   const dn = new cv.Mat(), err = new cv.Mat(), eu = new cv.Mat();
   for (let it = 0; it < 3; it++) {
     cv.resize(up, dn, small, 0, 0, cv.INTER_AREA); cv.subtract(pre, dn, err);
     cv.resize(err, eu, big, 0, 0, cv.INTER_CUBIC); cv.add(up, eu, up);
   }
-  src.delete(); pre.delete(); dn.delete(); err.delete(); eu.delete();
+  pre.delete(); dn.delete(); err.delete(); eu.delete();
+  const o8 = sharpClamp(up, Math.max(0.8, (nw / w) * 0.45), 0.6); up.delete();
+  return o8;
+}
+// sharpen without halos: unsharp mask, then keep every pixel inside its neighbours' light/dark range
+function sharpClamp(m, sigma, amount) {
   const bl = new cv.Mat(), sh = new cv.Mat(), mx = new cv.Mat(), mn = new cv.Mat(), ker = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3));
-  cv.GaussianBlur(up, bl, new cv.Size(0, 0), Math.max(0.8, k * 0.45), 0, cv.BORDER_REFLECT);
-  cv.addWeighted(up, 1.6, bl, -0.6, 0, sh);
-  cv.dilate(up, mx, ker); cv.erode(up, mn, ker); cv.min(sh, mx, sh); cv.max(sh, mn, sh);
+  cv.GaussianBlur(m, bl, new cv.Size(0, 0), sigma, 0, cv.BORDER_REFLECT);
+  cv.addWeighted(m, 1 + amount, bl, -amount, 0, sh);
+  cv.dilate(m, mx, ker); cv.erode(m, mn, ker); cv.min(sh, mx, sh); cv.max(sh, mn, sh);
   const o8 = new cv.Mat(); sh.convertTo(o8, cv.CV_8UC3);
-  up.delete(); bl.delete(); sh.delete(); mx.delete(); mn.delete(); ker.delete();
+  bl.delete(); sh.delete(); mx.delete(); mn.delete(); ker.delete();
+  return o8;
+}
+export function upscaleHD(im, factor) {
+  const k = Math.min(factor, UPSCALE_MAX / Math.max(im.w, im.h));
+  if (k <= 1.01) return im;
+  const nw = Math.round(im.w * k), nh = Math.round(im.h * k);
+  const s8 = u8c3(im), src = new cv.Mat(); s8.convertTo(src, cv.CV_32FC3); s8.delete();
+  const o8 = hdCore(src, nw, nh, im.w, im.h); src.delete();
   return img(nw, nh, take8(o8));
+}
+// ---- video frames (RGBA ImageData in / out), 09/12/2026
+// frames: the noise calming runs on 8-bit pixels (several times faster than on floats)
+const rgbaToF32 = (id, sc = 12, ss = 2) => { const s = cv.matFromImageData(id), r = new cv.Mat(), b = new cv.Mat(), f = new cv.Mat(); cv.cvtColor(s, r, cv.COLOR_RGBA2RGB); cv.bilateralFilter(r, b, 5, sc, ss, cv.BORDER_REFLECT); b.convertTo(f, cv.CV_32FC3); s.delete(); r.delete(); b.delete(); return f; };
+const u8ToImageData = (o8, w, h) => { const o = new cv.Mat(); cv.cvtColor(o8, o, cv.COLOR_RGB2RGBA); o8.delete(); const out = new ImageData(new Uint8ClampedArray(o.data), w, h); o.delete(); return out; };
+export function upscaleFrameHD(id, nw, nh) {           // HD 1080p: same method as the photo HD upscaler
+  const f = rgbaToF32(id), o8 = hdCore(f, nw, nh, id.width, id.height, true); f.delete();
+  return u8ToImageData(o8, nw, nh);
+}
+export function enhanceFrame(id) {                     // same size: calm compression noise, crisper detail, a touch of clarity
+  const den = rgbaToF32(id, 14, 3);
+  const wide = new cv.Mat(), sm = new cv.Mat();          // wide blur done small (20x faster than a radius-10 blur)
+  cv.resize(den, sm, new cv.Size(Math.max(1, id.width >> 3), Math.max(1, id.height >> 3)), 0, 0, cv.INTER_AREA);
+  cv.GaussianBlur(sm, sm, new cv.Size(0, 0), 1.25, 0, cv.BORDER_REFLECT); cv.resize(sm, wide, new cv.Size(id.width, id.height), 0, 0, cv.INTER_LINEAR); sm.delete();
+  cv.addWeighted(den, 1.12, wide, -0.12, 0, den); wide.delete();         // clarity (local contrast)
+  const o8 = sharpClamp(den, 1.1, 0.8); den.delete();
+  return u8ToImageData(o8, id.width, id.height);
 }

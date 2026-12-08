@@ -7,6 +7,7 @@ import {
 import { scanVideoFile } from "./meta.js";
 import * as L from "./logo.js";
 import { drawTag } from "./tag.js";
+import { aiSupported, aiUpscale } from "./aiup.js";
 
 // The muxer writes its own name into the file (encoder + track handler). Not AI-related, but a
 // normal phone video doesn't carry it -> overwrite in place with neutral text (same length).
@@ -139,12 +140,24 @@ async function copyWithoutReencode(input, onProgress) {
 // ------------------------------------------------------------------ the full clean
 import { applyFilter, filterById } from "./filters.js";
 
+// quality (09/12/2026): a number = the old natural upscale (1 = off); "enh" = sharper, same size; "hd1080" = HD up to
+// 1080p; "ai1080" = AI up to 1080p; "aienh" = AI detail at the same size. AI needs WebGPU - otherwise HD is used.
+const even = (v) => Math.max(2, Math.round(v / 2) * 2);
+export function videoOutSize(w, h, q) {
+  if (typeof q === "number") return q > 1 ? [Math.floor(w * q / 2) * 2, Math.floor(h * q / 2) * 2] : [w, h];
+  if (q === "hd1080" || q === "ai1080") { const k = Math.max(1, 1080 / Math.min(w, h)); return [even(w * k), even(h * k)]; }
+  return [w, h];
+}
 export async function cleanVideo(file, boxes, brand, upscale, onProgress, templates, filt = null) {
   const input = openInput(file), track = await input.getPrimaryVideoTrack();
   const w = track.displayWidth, h = track.displayHeight, duration = await input.computeDuration();
   const progress = (p, what) => onProgress && onProgress(p, what);
+  let q = typeof upscale === "number" ? upscale : String(upscale || "1");
+  if (/^[\d.]+$/.test(q)) q = parseFloat(q);
+  let aiNote = "";
+  if (typeof q === "string" && q.startsWith("ai") && !(await aiSupported())) { q = q === "ai1080" ? "hd1080" : "enh"; aiNote = "AI not supported on this phone - used HD"; }
 
-  if (!boxes.length && upscale <= 1 && !filt) {          // metadata only: no quality loss
+  if (!boxes.length && q === 1 && !filt) {          // metadata only: no quality loss
     return { blob: await copyWithoutReencode(input, progress), reencoded: false, w, h, learned: false };
   }
 
@@ -193,20 +206,21 @@ export async function cleanVideo(file, boxes, brand, upscale, onProgress, templa
     }
   }
 
-  const ow = upscale > 1 ? Math.floor(w * upscale / 2) * 2 : w, oh = upscale > 1 ? Math.floor(h * upscale / 2) * 2 : h;
-  if (upscale > 1 && !(await canEncodeVideo("avc", { width: ow, height: oh }))) {
-    throw new Error(`This phone can't encode ${ow}x${oh} video. Try 1.5x or no upscaling.`);
+  const [ow, oh] = videoOutSize(w, h, q), grow = ow !== w || oh !== h;
+  if (grow && !(await canEncodeVideo("avc", { width: ow, height: oh }))) {
+    throw new Error(`This phone can't encode ${ow}x${oh} video. Try a smaller quality option.`);
   }
   const output = newOutput();
   const canvas = new OffscreenCanvas(w, h), ctx = canvas.getContext("2d", { willReadFrequently: true });
-  const big = upscale > 1 ? new OffscreenCanvas(ow, oh) : null, bctx = big ? big.getContext("2d") : null;
+  const isAI = typeof q === "string" && q.startsWith("ai");
+  const big = grow || isAI ? new OffscreenCanvas(ow, oh) : null, bctx = big ? big.getContext("2d") : null;
   let frameNo = 0;                                     // grain changes every frame, like real film
   const conv = await Conversion.init({
     input, output, tags: () => ({}), showWarnings: false,
     video: {
       codec: "avc", quality: QUALITY_VERY_HIGH, allowTransformationMetadata: false, forceTranscode: true,
       processedWidth: ow, processedHeight: oh,
-      process: (sample) => {
+      process: async (sample) => {
         if (canvas.width !== sample.displayWidth || canvas.height !== sample.displayHeight) { canvas.width = sample.displayWidth; canvas.height = sample.displayHeight; }
         sample.draw(ctx, 0, 0, canvas.width, canvas.height);
         if (fix) {
@@ -215,17 +229,25 @@ export async function cleanVideo(file, boxes, brand, upscale, onProgress, templa
         }
         if (filt) { const fd = ctx.getImageData(0, 0, canvas.width, canvas.height); applyFilter(fd, filt.id, filt.strength, ++frameNo); ctx.putImageData(fd, 0, 0); }
         if (brand && boxes.length) for (const b of boxes) drawTag(ctx, b);
-        if (!big) return canvas;
-        bctx.putImageData(L.upscaleFrame(ctx.getImageData(0, 0, canvas.width, canvas.height), ow, oh), 0, 0);
+        if (q === 1) return canvas;
+        const id = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        if (isAI) return aiUpscale(L.fromImageData(id), ow / canvas.width, () => {}, 4096, { into: big, w: ow, h: oh });
+        if (q === "enh" || (q === "hd1080" && !grow)) { ctx.putImageData(L.enhanceFrame(id), 0, 0); return canvas; }
+        bctx.putImageData(q === "hd1080" ? L.upscaleFrameHD(id, ow, oh) : L.upscaleFrame(id, ow, oh), 0, 0);
         return big;
       },
     },
   });
   if (!conv.isValid) throw new Error("This phone can't re-encode this video (" + conv.discardedTracks.map((t) => t.reason).join(", ") + ").");
-  const label = boxes.length ? (upscale > 1 ? "Removing logo, upscaling & re-encoding" : "Removing logo & re-encoding") + (fix ? " (pass 2 of 2)" : "") : upscale > 1 ? "Upscaling & re-encoding" : `Applying filter ${filterById(filt.id).name} & re-encoding`;
-  conv.onProgress = (p) => progress(p, label);
+  const qName = q === 1 ? "" : isAI ? "AI upscaling" : q === "enh" ? "Enhancing" : "Upscaling";
+  const label = boxes.length ? `Removing logo${qName ? ", " + qName.toLowerCase() : ""} & re-encoding` + (fix ? " (pass 2 of 2)" : "") : qName ? `${qName} & re-encoding` : `Applying filter ${filterById(filt.id).name} & re-encoding`;
+  const t0 = Date.now();
+  conv.onProgress = (p) => {           // time left, from the speed so far
+    const el = (Date.now() - t0) / 1000, left = p > 0.01 && el > 5 ? (el * (1 - p)) / p : null;
+    progress(p, label + (left == null ? "" : left > 90 ? ` · about ${Math.round(left / 60)} min left` : ` · about ${Math.max(5, Math.round(left / 5) * 5)} s left`));
+  };
   await conv.execute();
-  return { blob: finish(output), reencoded: true, w: ow, h: oh, learned };
+  return { blob: finish(output), reencoded: true, w: ow, h: oh, learned, aiNote };
 }
 
 

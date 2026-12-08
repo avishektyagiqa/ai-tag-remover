@@ -889,78 +889,98 @@ function signedBarsSvg(vals, labels, fmt = (v) => v, tickEvery = 1) {
   return { svg: s + `</svg>`, pts };
 }
 
-// ---- Followers card (08/12/2026): like Instagram's insights - Today / 7 / 30 / 90 days / Year / All, by day, week or month
+// ---- Followers card (09/12/2026): calendar periods, like the user asked -
+// a day = 00:00 to 23:59, a week = Sunday to Saturday, a month = the 1st to the last day, a year = 1 Jan to 31 Dec.
+// ◀ ▶ step to earlier / later periods.
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const dAdd = (d, k) => new Date(Date.parse(d + "T00:00:00Z") + k * 86400000).toISOString().slice(0, 10);
+const dow = (d) => new Date(d + "T00:00:00Z").getUTCDay();
 const dmy = (d) => d.split("-").reverse().join("/");
 const dShort = (d) => `${+d.slice(8)} ${MON[+d.slice(5, 7) - 1]}`;
 const sgn = (v) => (v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toLocaleString());
+const monthEnd = (d) => { const y = +d.slice(0, 4), m = +d.slice(5, 7); return dAdd(m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`, -1); };
+// the period (kind = day | week | month | year | all) that contains date d
+export function periodOf(kind, d, first) {
+  if (kind === "day") return [d, d];
+  if (kind === "week") { const a = dAdd(d, -dow(d)); return [a, dAdd(a, 6)]; }
+  if (kind === "month") return [d.slice(0, 8) + "01", monthEnd(d)];
+  if (kind === "year") return [d.slice(0, 4) + "-01-01", d.slice(0, 4) + "-12-31"];
+  return [first, "9999-12-31"];
+}
 export function followerStats(f) {      // pure maths, also used by the tests
   const start = Object.fromEntries((f.days || []).filter((x) => x[1] != null)), today = f.today;
-  const end = (d) => (d === today ? f.now : start[dAdd(d, 1)] ?? null);              // followers at the end of a day
+  const end = (d) => (d === today ? f.now : d > today ? null : start[dAdd(d, 1)] ?? null);   // followers at 23:59 of a day
   const gain = (d) => (start[d] != null && end(d) != null ? end(d) - start[d] : null);
   const first = Object.keys(start).sort()[0] || today;
-  return { start, end, gain, first, today };
+  // gained between the start of day a and the end of day b (b after today = up to now)
+  const between = (a, b) => {
+    const to = b >= today ? f.now : start[dAdd(b, 1)];
+    let from = a; while (start[from] == null && from <= b && from <= today) from = dAdd(from, 1);
+    return start[from] == null || to == null ? { v: null, from: null } : { v: to - start[from], from };
+  };
+  return { start, end, gain, first, today, between };
 }
 function followersCard(el, f) {
-  const S = followerStats(f), RANGES = [["today", "Today"], ["7", "7 days"], ["30", "30 days"], ["90", "90 days"], ["365", "Year"], ["all", "All"]];
-  let range = localStorage.getItem("dashRange") || "7", group = null, picked = null;
+  const S = followerStats(f), KINDS = [["day", "Day"], ["week", "Week"], ["month", "Month"], ["year", "Year"], ["all", "All"]];
+  let kind = localStorage.getItem("dashPeriod") || "day"; if (!KINDS.some((k) => k[0] === kind)) kind = "day";
+  let anchor = S.today;
   const render = () => {
-    const isToday = range === "today";
-    const n = range === "all" ? Math.max(1, Math.round((Date.parse(S.today) - Date.parse(S.first)) / 86400000) + 1) : isToday ? 1 : +range;
-    const from = dAdd(S.today, -(n - 1)), dates = Array.from({ length: n }, (_, i) => dAdd(from, i)).filter((d) => d >= S.first);
-    const g = group || (n <= 31 ? "day" : n <= 120 ? "week" : "month");
-    // headline: gained in this range, and the range before it
-    const base = S.start[dates[0]] ?? null, gained = base != null && f.now != null ? f.now - base : null;
-    const prevBase = S.start[dAdd(dates[0] || S.today, -n)] ?? null, prev = base != null && prevBase != null ? base - prevBase : null;
-    const label = isToday ? "today" : range === "all" || (dates[0] && dates[0] > from) ? `since ${dmy(dates[0] || S.first)}` : range === "365" ? "in the last year" : `in the last ${n} days`;
-    const prevTxt = prev == null ? "" : isToday ? `yesterday ${sgn(prev)}` : `previous ${n} days ${sgn(prev)}`;
-    let line, bars, sub;
-    if (isToday) {                     // by hour
-      const hrs = (f.hours || []).filter((h) => h[0].startsWith(S.today) && h[1] != null);
-      const pts = [...hrs.map((h) => [`${+h[0].slice(11)}:00`, h[1]]), ...(f.now != null ? [["now", f.now]] : [])];
-      line = pts.length >= 2 ? lineSvg(pts, (v) => Number(v).toLocaleString()) : null;
-      const hv = hrs.map((h, i) => (i + 1 < hrs.length ? hrs[i + 1][1] : f.now) - h[1]);
-      bars = hrs.length ? signedBarsSvg(hv, hrs.map((h) => String(+h[0].slice(11))), (v) => `${sgn(v)} followers`, Math.max(1, Math.ceil(hrs.length / 8))) : null;
-      sub = "Per hour, India time";
-    } else {
-      const pts = dates.filter((d) => S.end(d) != null).map((d) => [dShort(d), S.end(d)]);
-      line = pts.length >= 2 ? lineSvg(pts, (v) => Number(v).toLocaleString()) : null;
-      const buckets = [];             // [label, gained, from, to]
-      for (const d of dates) {
-        const k = g === "day" ? d : g === "week" ? dAdd(d, -((new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7)) : d.slice(0, 7);
-        const v = S.gain(d), b = buckets[buckets.length - 1];
-        if (b && b.k === k) { if (v != null) b.v = (b.v ?? 0) + v; b.to = d; } else buckets.push({ k, v, from: d, to: d });
+    const [a, b] = periodOf(kind, anchor, S.first), cur = b >= S.today, last = cur ? S.today : b;
+    const g = S.between(a, b), prevAnchor = dAdd(a, -1), [pa, pb] = periodOf(kind, prevAnchor, S.first), prev = kind === "all" ? { v: null } : S.between(pa, pb);
+    const title = kind === "day" ? (a === S.today ? "Today" : a === dAdd(S.today, -1) ? "Yesterday" : `${WD[dow(a)]} ${dmy(a)}`)
+      : kind === "week" ? `${cur ? "This week · " : ""}Sun ${dmy(a).slice(0, 5)} – Sat ${dmy(b)}`
+      : kind === "month" ? `${MONTH[+a.slice(5, 7) - 1]} ${a.slice(0, 4)}` : kind === "year" ? a.slice(0, 4) : `Since ${dmy(S.first)}`;
+    const canBack = kind !== "all" && b > S.first && a > S.first, canFwd = kind !== "all" && !cur;
+    const prevName = { day: a === S.today ? "yesterday" : "the day before", week: "the week before", month: "the month before", year: "the year before" }[kind];
+    const atEnd = cur ? f.now : S.end(b);
+    // charts
+    let line = null, bars = null, barTitle = "", lineTitle = "Total followers";
+    if (kind === "day") {
+      const hrs = (f.hours || []).filter((h) => h[0].startsWith(a) && h[1] != null);
+      const endPt = cur ? ["now", f.now] : S.end(a) != null ? ["24:00", S.end(a)] : null;
+      const pts = [...hrs.map((h) => [`${+h[0].slice(11)}:00`, h[1]]), ...(endPt && endPt[1] != null ? [endPt] : [])];
+      if (pts.length >= 2) line = lineSvg(pts, (v) => Number(v).toLocaleString());
+      lineTitle = "Followers through the day";
+      if (hrs.length) {
+        const hv = hrs.map((h, i) => (i + 1 < hrs.length ? hrs[i + 1][1] : endPt ? endPt[1] : null) - h[1]);
+        bars = signedBarsSvg(hv, hrs.map((h) => String(+h[0].slice(11))), (v) => `${sgn(v)} followers`, Math.max(1, Math.ceil(hrs.length / 8)));
+        bars.pts = bars.pts.map((p, i) => ({ ...p, label: `${+hrs[i][0].slice(11)}:00–${+hrs[i][0].slice(11) + 1}:00: ${sgn(hv[i])}` }));
+        barTitle = "Gained each hour";
       }
-      const lab = (b) => (g === "day" ? dShort(b.k) : g === "week" ? `wk ${dShort(b.from)}` : `${MON[+b.k.slice(5) - 1]} ${b.k.slice(2, 4)}`);
-      bars = buckets.length ? signedBarsSvg(buckets.map((b) => b.v), buckets.map(lab), (v) => `${sgn(v)} followers`, Math.max(1, Math.ceil(buckets.length / 7))) : null;
-      if (bars) bars.pts = bars.pts.map((p, i) => ({ ...p, label: `${g === "day" ? dmy(buckets[i].from) : `${dmy(buckets[i].from)} – ${dmy(buckets[i].to)}`}: ${buckets[i].v == null ? "no count" : sgn(buckets[i].v) + " followers"}` }));
-      sub = `Gained per ${g}`;
+    } else {
+      let buckets = [];                  // {label, tip, v, endV}
+      if (kind === "week" || kind === "month") {
+        for (let d = a; d <= b; d = dAdd(d, 1)) buckets.push({ label: kind === "week" ? WD[dow(d)] : String(+d.slice(8)), tip: `${WD[dow(d)]} ${dmy(d)}`, v: d > S.today ? null : S.gain(d), endV: d > S.today ? null : S.end(d), d });
+      } else {
+        let m = kind === "year" ? a : S.first.slice(0, 8) + "01";
+        const stop = kind === "year" ? b : S.today;
+        for (; m <= stop; m = dAdd(monthEnd(m), 1)) { const me = monthEnd(m), r = S.between(m, me); buckets.push({ label: kind === "year" ? MON[+m.slice(5, 7) - 1][0] : `${MON[+m.slice(5, 7) - 1]} ${m.slice(2, 4)}`, tip: `${MONTH[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`, v: m > S.today ? null : r.v, endV: m > S.today ? null : me >= S.today ? f.now : S.end(me), d: m }); }
+      }
+      const pts = buckets.filter((x) => x.endV != null).map((x) => [kind === "week" ? x.label : kind === "month" ? dShort(x.d) : x.tip.slice(0, 3) + (kind === "all" ? " " + x.d.slice(2, 4) : ""), x.endV]);
+      if (pts.length >= 2) line = lineSvg(pts, (v) => Number(v).toLocaleString());
+      bars = signedBarsSvg(buckets.map((x) => x.v), buckets.map((x) => x.label), (v) => `${sgn(v)} followers`, kind === "month" ? 5 : kind === "all" ? Math.max(1, Math.ceil(buckets.length / 7)) : 1);
+      bars.pts = bars.pts.map((p, i) => ({ ...p, label: `${buckets[i].tip}: ${buckets[i].v == null ? "no count" : sgn(buckets[i].v)}` }));
+      barTitle = kind === "week" || kind === "month" ? "Gained each day" : "Gained each month";
     }
-    const rows = isToday ? [] : [...dates].reverse().filter((d) => S.start[d] != null);
+    const rows = kind === "week" || kind === "month" ? (() => { const r = []; for (let d = last; d >= a; d = dAdd(d, -1)) if (S.start[d] != null) r.push(d); return r; })() : [];
     el.innerHTML = `<div class="ctitle">Followers</div>
-      <div class="segs fr">${RANGES.map(([k, t]) => `<button data-r="${k}" class="${k === range ? "on" : ""}">${t}</button>`).join("")}</div>
-      <div class="fsum"><b>${f.now == null ? "–" : f.now.toLocaleString()}</b><span>followers</span>
-        <b class="${gained > 0 ? "up" : gained < 0 ? "down" : ""}">${sgn(gained)}</b><span>${esc(label)}${prevTxt ? ` · ${esc(prevTxt)}` : ""}</span></div>
-      ${line ? chartBox(isToday ? "Followers through the day" : "Total followers", isToday ? "Counted every hour" : `${dmy(dates[0])} – ${dmy(S.today)}`, line) : `<div class="hint" style="margin-top:6px">${isToday ? "The hourly graph fills in as the day goes - the helper counts once an hour." : "Not enough days counted yet for this graph."}</div>`}
-      ${!isToday && n > 31 ? `<div class="seg2 fg" style="margin-top:10px;width:max-content">${["day", "week", "month"].map((k) => `<button data-g="${k}" class="${k === g ? "on" : ""}">${k[0].toUpperCase() + k.slice(1)}s</button>`).join("")}</div>` : ""}
-      ${bars ? `<div class="fbars">${chartBox(isToday ? "Gained each hour" : sub, "Tap a bar for the number · faded = lost followers", bars)}</div>` : ""}
-      ${rows.length ? `<details class="fdays"><summary>Every day (${rows.length})</summary><table><tr><th>Date</th><th>Followers</th><th>Gained</th></tr>${rows.map((d) => `<tr><td>${dmy(d)}</td><td>${S.end(d) == null ? "–" : S.end(d).toLocaleString()}</td><td class="${S.gain(d) > 0 ? "up" : S.gain(d) < 0 ? "down" : ""}">${sgn(S.gain(d))}</td></tr>`).join("")}</table></details>` : ""}
-      <label class="flook hint">Look up a day <input type="date" min="${S.first}" max="${S.today}" value="${picked || ""}"></label><div class="fres"></div>
-      <div class="hint" style="margin-top:6px">Counting started ${dmy(S.first)} - Instagram doesn't let this app read older follower history.</div>`;
-    const showDay = (d) => {
-      const out = el.querySelector(".fres");
-      if (!d) { out.textContent = ""; return; }
-      const v = S.gain(d);
-      out.innerHTML = S.start[d] == null ? `<div class="hint">No count for ${dmy(d)} (counting started ${dmy(S.first)}).</div>`
-        : `<div class="fday"><b class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${sgn(v)}</b> on ${dmy(d)}${d === S.today ? " (so far)" : ""} · started at ${S.start[d].toLocaleString()}, ended at ${S.end(d) == null ? "–" : S.end(d).toLocaleString()}</div>`;
-    };
-    showDay(picked);
-    el.querySelector(".flook input").onchange = (e) => { picked = e.target.value; showDay(picked); };
-    el.querySelectorAll("[data-r]").forEach((b) => (b.onclick = () => { range = b.dataset.r; group = null; localStorage.setItem("dashRange", range); render(); }));
-    el.querySelectorAll("[data-g]").forEach((b) => (b.onclick = () => { group = b.dataset.g; render(); }));
-    const cw = el.querySelectorAll(".cwrap");
-    if (line) chartTip(cw[0], line.pts);
+      <div class="segs fr">${KINDS.map(([k, t]) => `<button data-k="${k}" class="${k === kind ? "on" : ""}">${t}</button>`).join("")}</div>
+      <div class="fnav"><button class="btn small fb" ${canBack ? "" : "disabled"} aria-label="Earlier">◀</button><b>${esc(title)}</b><button class="btn small ff" ${canFwd ? "" : "disabled"} aria-label="Later">▶</button></div>
+      <div class="fsum"><b class="${g.v > 0 ? "up" : g.v < 0 ? "down" : ""}">${sgn(g.v)}</b><span>gained${g.from && g.from > a ? ` (counted from ${dmy(g.from)})` : ""}${prev.v != null ? ` · ${prevName} ${sgn(prev.v)}` : ""}</span>
+        <b>${atEnd == null ? "–" : atEnd.toLocaleString()}</b><span>${cur ? "followers now" : "followers at the end"}</span></div>
+      ${line ? chartBox(lineTitle, kind === "day" ? "Counted on the hour, India time" : "At the end of each day" + (kind === "year" || kind === "all" ? " / month" : ""), line) : kind === "day" ? `<div class="hint" style="margin-top:6px">${a < dAdd(S.today, -34) ? "Hour-by-hour counts are kept for 35 days." : "The hourly graph fills in as the day goes - the helper counts on every hour."}</div>` : ""}
+      ${bars ? `<div class="fbars">${chartBox(barTitle, "Tap a bar for the number · faded = lost followers", bars)}</div>` : ""}
+      ${rows.length ? `<details class="fdays"><summary>Every day (${rows.length})</summary><table><tr><th>Date</th><th>Followers</th><th>Gained</th></tr>${rows.map((d) => `<tr data-d="${d}"><td>${WD[dow(d)]} ${dmy(d)}</td><td>${S.end(d) == null ? "–" : S.end(d).toLocaleString()}</td><td class="${S.gain(d) > 0 ? "up" : S.gain(d) < 0 ? "down" : ""}">${sgn(S.gain(d))}</td></tr>`).join("")}</table></details>` : ""}
+      <label class="flook hint">Go to a day <input type="date" min="${S.first}" max="${S.today}" value="${kind === "day" ? a : ""}"></label>
+      <div class="hint" style="margin-top:6px">A day runs 00:00–23:59, a week Sunday–Saturday (India time). Counting started ${dmy(S.first)}.</div>`;
+    el.querySelectorAll("[data-k]").forEach((x) => (x.onclick = () => { kind = x.dataset.k; localStorage.setItem("dashPeriod", kind); anchor = S.today; render(); }));
+    el.querySelector(".fb").onclick = () => { anchor = prevAnchor; render(); };
+    el.querySelector(".ff").onclick = () => { anchor = dAdd(b, 1); render(); };
+    el.querySelector(".flook input").onchange = (e) => { if (e.target.value) { kind = "day"; anchor = e.target.value; render(); } };
+    el.querySelectorAll("tr[data-d]").forEach((r) => (r.onclick = () => { kind = "day"; anchor = r.dataset.d; render(); }));
+    if (line) chartTip(el.querySelector(".cwrap"), line.pts);
     if (bars) chartTip(el.querySelector(".fbars .cwrap"), bars.pts);
   };
   render();
@@ -1002,9 +1022,12 @@ export function setupDashboard(root, menu, go = () => {}) {
     // ---- headline tiles
     $(".dtiles").innerHTML = `<div class="dtiles small" style="grid-column:1/-1;margin:0">${[
       tile(n(rep.followers), "followers"),
-      tile(signed(rep.gainedToday), "gained today", rep.gainedToday > 0 ? "up" : rep.gainedToday < 0 ? "down" : ""),
-      tile(signed(rep.gained), rep.gained == null ? "gained (counting started)" : "gained this week", rep.gained > 0 ? "up" : rep.gained < 0 ? "down" : ""),
-      tile(signed(rep.gained30), rep.gained30 == null ? "gained 30 days" : "gained 30 days", rep.gained30 > 0 ? "up" : rep.gained30 < 0 ? "down" : ""),
+      ...(() => {      // calendar periods: today 00:00 -> now, this week from Sunday, this month from the 1st
+        const FS = fol && fol.days ? followerStats(fol) : null, t = FS ? FS.today : null;
+        const v = (k) => (FS ? FS.between(periodOf(k, t)[0], t).v : null), cls = (x) => (x > 0 ? "up" : x < 0 ? "down" : "");
+        const d = FS ? v("day") : rep.gainedToday, w = FS ? v("week") : rep.gained, m = FS ? v("month") : rep.gained30;
+        return [tile(signed(d), "gained today", cls(d)), tile(signed(w), "gained this week", cls(w)), tile(signed(m), "gained this month", cls(m))];
+      })(),
     ].join("")}</div>` + [
       tile(rep.posts, "posts"), tile(n(rep.likes), "likes"), tile(n(rep.comments), "comments"),
       tile(n(rep.avgLikes), "likes per post"), tile(rep.engagement == null ? "–" : rep.engagement + "%", "engagement"),

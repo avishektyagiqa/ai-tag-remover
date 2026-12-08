@@ -241,7 +241,12 @@ function setupPage(kind) {
   if (kind === "images") {           // 08/12/2026: HD upscaler for photos
     $(".upscale").innerHTML = `<option value="1">Off (original)</option><option value="ig">Instagram HD (1080 px wide)</option><option value="1.5">1.5x HD</option><option value="2">2x HD</option><option value="4">4x HD (small photos)</option><option value="aiig">✨ AI Instagram HD (1080 px)</option><option value="ai2">✨ AI 2x (sharpest, slower)</option><option value="ai4">✨ AI 4x (small photos)</option>`;
     $(".howto").textContent = "Known logos are found automatically (red box). Drag a box over any other logo, or tap 🖌️ Erase and paint over anything you want gone - text, a person in the back, a mark. Preview shows the result before saving. Nothing marked = picture untouched, only hidden tags removed.";
-  } else root.querySelectorAll(".ponly").forEach((e) => e.remove());
+  } else {                           // 09/12/2026: video quality options
+    root.querySelectorAll(".ponly").forEach((e) => e.remove());
+    $(".upscale").closest("label").firstChild.textContent = "Quality ";
+    $(".upscale").innerHTML = `<option value="1">Off (original)</option><option value="enh">✨ Enhance (sharper, same size · fast)</option><option value="hd1080">HD 1080p (medium speed)</option><option value="1.5">1.5x natural</option><option value="2">2x natural</option><option value="ai1080">✨ AI 1080p (best · slow)</option><option value="aienh">✨ AI enhance, same size (best · slow)</option>`;
+    $(".howto").insertAdjacentHTML("afterend", `<p class="hint" style="margin:-6px 2px 12px">✨ AI options rebuild detail on every frame with the phone's graphics chip - the best result, but slow: roughly a few seconds per frame (a 10-second clip can take 5-20 minutes). The time left shows while it works; keep the app open. Tip: in Instagram turn on <b>Settings → Data usage and media quality → Upload at highest quality</b>, or Instagram squeezes your HD video.</p>`);
+  }
   $(".opts").addEventListener("change", () => root.querySelectorAll(".pview").forEach((p) => { p.closest(".card").querySelector(".prev").textContent = "👁 Preview"; p.remove(); }));
   const input = $("input"); input.accept = kind === "images" ? "image/jpeg,image/png,image/webp" : "video/*";
   let items = [];
@@ -417,7 +422,11 @@ function setupPage(kind) {
     return c;
   }
 
-  async function clean() {
+  async function clean() {           // keep the screen on while working (long AI jobs stop if the phone sleeps)
+    let lock = null; try { lock = await navigator.wakeLock?.request("screen"); } catch (e) { lock = null; }
+    try { await cleanAll(); } finally { lock?.release().catch(() => {}); }
+  }
+  async function cleanAll() {
     $(".go").disabled = true; $(".results").innerHTML = ""; const savedAll = [];
     const o = readOpts(), { brand, upscale, filt } = o;
     for (let i = 0; i < items.length; i++) {
@@ -441,10 +450,10 @@ function setupPage(kind) {
             name = `IMG_${stamp()}.${{ "image/png": "png", "image/webp": "webp" }[got] || "jpg"}`;
           }
         } else {
-          const r = await cleanVideo(it.file, it.boxes, brand, upscale, (p, what) => status(pre + what, p), templates, filt);
+          const r = await cleanVideo(it.file, it.boxes, brand, o.up, (p, what) => status(pre + what, p), templates, filt);
           blob = r.blob; name = `VID_${stamp()}.mp4`;
           note = r.reencoded
-            ? [it.boxes.length ? `Logo removed${brand ? " + @avikaslife tag" : ""}` : "", filt ? `filter ${filterLabel(filt)}` : "", upscale > 1 ? `upscaled ${upscale}x` : "", `re-encoded at very high quality, ${r.w}x${r.h}`].filter(Boolean).join(", ")
+            ? [it.boxes.length ? `Logo removed${brand ? " + @avikaslife tag" : ""}` : "", filt ? `filter ${filterLabel(filt)}` : "", { enh: "enhanced", hd1080: "HD upscaled", ai1080: "AI upscaled", aienh: "AI enhanced", "1.5": "upscaled 1.5x", "2": "upscaled 2x" }[o.up] || "", r.aiNote || "", `re-encoded at very high quality, ${r.w}x${r.h}`].filter(Boolean).join(", ")
             : `Streams copied - identical quality, ${r.w}x${r.h}`;
           if (r.learned) note += ". Learned this logo - photos with it now get the exact removal too";
         }
@@ -486,7 +495,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "52";
+export const APP_VERSION = "53";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 // Android app (APK 2+): its screens load from the same website as the iPhone app, so it updates by itself too.
