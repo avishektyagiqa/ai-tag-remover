@@ -193,6 +193,20 @@
   .chart .val { fill:var(--text); font-size:11px; font-weight:600; }
   .ctip { position:absolute; top:-6px; background:var(--panel2); color:var(--text); font-size:12px; font-weight:600; padding:4px 8px; border-radius:8px; pointer-events:none; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,.4); }
   .rbest .rank { font-weight:800; color:var(--muted); width:14px; text-align:center; flex-shrink:0; }
+  .fsum { display:grid; grid-template-columns:auto 1fr; align-items:baseline; gap:2px 8px; margin:4px 0 2px; }
+  .fsum b { font-size:24px; font-weight:800; } .fsum span { color:var(--muted); font-size:13px; }
+  .fsum b.up, .fdays .up, .fday b.up { color:var(--ok); } .fsum b.down, .fdays .down, .fday b.down { color:var(--bad); }
+  .fdays { margin-top:10px; } .fdays summary { cursor:pointer; color:var(--accent); font-weight:600; font-size:14px; padding:4px 0; }
+  .fdays table { width:100%; border-collapse:collapse; font-size:13px; margin-top:4px; }
+  .fdays th { text-align:left; color:var(--muted); font-weight:600; padding:4px 2px; border-bottom:1px solid var(--line); }
+  .fdays td { padding:5px 2px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  .flook { display:flex; align-items:center; gap:8px; margin-top:10px; } .flook input { background:var(--panel2); color:var(--text); border:0; border-radius:8px; padding:6px 8px; color-scheme:dark; }
+  .fday { margin-top:6px; font-size:14px; } .fday b { font-size:17px; }
+  .stage.erasing { touch-action:none; outline:2px dashed #ffb84d; outline-offset:-2px; } .stage.erasing canvas { cursor:crosshair; }
+  .stage .pview ~ canvas { opacity:0; }
+  .stage .pview { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; pointer-events:none; }
+  .ebar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px; }
+  .ebar select { background:var(--panel2); color:var(--text); border:0; border-radius:8px; padding:6px; }
   .drow { display:flex; flex-direction:column; padding:7px 0; border-bottom:1px solid var(--line); }
   .drow:last-of-type { border-bottom:0; }
   .gap { background:var(--panel2); color:var(--text); border:0; border-radius:8px; padding:2px 4px; font-size:12px; }
@@ -312,7 +326,6 @@
   .altbtn { text-align:left; font:inherit; font-size:13.5px; color:inherit; background:rgba(143,162,255,.10); border:1px solid rgba(143,162,255,.30); border-radius:10px; padding:7px 10px; cursor:pointer; overflow-wrap:anywhere; }
   .altbtn:active { background:rgba(143,162,255,.25); }
   .aiwait .refresh { margin-left:6px; padding:2px 10px; }
-  .fastrow { display:flex; justify-content:space-between; align-items:center; gap:10px; margin:10px 0 2px; padding:8px 10px; border-radius:10px; background:rgba(251,191,36,.08); border:1px solid rgba(251,191,36,.25); cursor:pointer; }
   .aibadge { display:inline-block; font-size:11px; font-weight:700; color:#fff; background:linear-gradient(135deg,#8b7cff,#22d3ee); padding:1px 7px; border-radius:8px; }
   .aitrial { margin:8px 0 4px; padding:8px 10px; border-radius:12px; background:rgba(143,162,255,.1); border:1px solid rgba(143,162,255,.3); font-size:13px; }
   .aiwait { color:#aab8ff; margin:4px 0; }
@@ -541,10 +554,22 @@
       <option value="1.5">1.5x natural</option>
       <option value="2">2x natural</option>
     </select></label>
+    <label class="ponly">Shape <select class="shape">
+      <option value="">Original</option>
+      <option value="4:5">4:5 portrait (feed)</option>
+      <option value="1:1">1:1 square</option>
+      <option value="9:16">9:16 story / reel</option>
+      <option value="1.91:1">1.91:1 landscape</option>
+    </select></label>
+    <label class="ponly">Smooth skin <select class="skin">
+      <option value="0">Off</option>
+      <option value="0.4">Light</option>
+      <option value="1">Strong</option>
+    </select></label>
     <label>Filter <button type="button" class="btn small fpick"></button></label>
     <label>Add @avikaslife tag over removed logos <input type="checkbox" class="brand" checked></label>
   </div>
-  <p class="hint" style="margin:0 2px 12px">Known logos are found automatically (red box). Drag a box with your finger over any other logo. No box = picture untouched, only hidden tags removed.</p>
+  <p class="hint howto" style="margin:0 2px 12px">Known logos are found automatically (red box). Drag a box with your finger over any other logo. No box = picture untouched, only hidden tags removed.</p>
   <div class="cards"></div>
   <div class="row" style="margin-bottom:8px"><span class="count hint"></span></div>
   <button class="btn primary go" disabled>Remove tags &amp; save</button>

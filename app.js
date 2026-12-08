@@ -237,6 +237,11 @@ function setupPage(kind) {
     ? "Removes hidden AI tags (C2PA, EXIF, XMP, IPTC, generator names). JPG, PNG, WebP - up to 20."
     : "Removes hidden AI tags and metadata. Without a logo the video is copied with no quality loss. Up to 5.";
   $(".pick").textContent = kind === "images" ? "Choose photos" : "Choose videos";
+  if (kind === "images") {           // 08/12/2026: HD upscaler for photos
+    $(".upscale").innerHTML = `<option value="1">Off (original)</option><option value="ig">Instagram HD (1080 px wide)</option><option value="1.5">1.5x HD</option><option value="2">2x HD</option><option value="4">4x HD (small photos)</option>`;
+    $(".howto").textContent = "Known logos are found automatically (red box). Drag a box over any other logo, or tap 🖌️ Erase and paint over anything you want gone - text, a person in the back, a mark. Preview shows the result before saving. Nothing marked = picture untouched, only hidden tags removed.";
+  } else root.querySelectorAll(".ponly").forEach((e) => e.remove());
+  $(".opts").addEventListener("change", () => root.querySelectorAll(".pview").forEach((p) => { p.closest(".card").querySelector(".prev").textContent = "👁 Preview"; p.remove(); }));
   const input = $("input"); input.accept = kind === "images" ? "image/jpeg,image/png,image/webp" : "video/*";
   let items = [];
   const fbtn = $(".fpick"), showF = () => { fbtn.textContent = filterLabel(getFilter(kind)); };
@@ -273,11 +278,12 @@ function setupPage(kind) {
   }
 
   function makeCard(file) {
-    const it = { file, boxes: [] }, card = document.createElement("div"); card.className = "card"; it.card = card;
+    const it = { file, boxes: [], strokes: [] }, card = document.createElement("div"); card.className = "card"; it.card = card;
     const url = URL.createObjectURL(file);
     card.innerHTML = `<div class="stage">${kind === "images" ? `<img src="${url}">` : `<video src="${url}" muted playsinline preload="metadata"></video>`}<canvas></canvas></div>
       <div class="name"></div><div class="info hint">Checking...</div><div class="logo"></div>
-      <div class="row"><button class="btn small markb">✏️ Mark a logo</button><button class="btn small corner">+ Bottom-right box</button><button class="btn small clr">Clear boxes</button><button class="btn small rm">Remove</button>${kind === "videos" ? '<button class="btn small play">Play video</button>' : ""}</div>
+      <div class="row"><button class="btn small markb">✏️ Mark a logo</button><button class="btn small corner">+ Bottom-right box</button><button class="btn small clr">Clear marks</button><button class="btn small rm">Remove</button>${kind === "videos" ? '<button class="btn small play">Play video</button>' : ""}</div>
+      ${kind === "images" ? `<div class="ebar"><button class="btn small erb">🖌️ Erase</button><select class="bsz" aria-label="Brush size"><option value="0.015">Small brush</option><option value="0.03" selected>Medium brush</option><option value="0.06">Big brush</option></select><button class="btn small undo">Undo</button><button class="btn small prev">👁 Preview</button></div>` : ""}
       <ul class="meta hint"></ul>`;
     card.querySelector(".name").textContent = file.name;
     $(".cards").appendChild(card);
@@ -289,7 +295,9 @@ function setupPage(kind) {
       const r = cv.getBoundingClientRect(); cv.width = r.width; cv.height = r.height;
       const nw = it.size ? it.size[0] : it.natural()[0]; const s = r.width / (nw || 1), g = cv.getContext("2d");
       g.strokeStyle = "#ff4d4d"; g.lineWidth = 2; g.fillStyle = "rgba(255,77,77,.25)";
-      [...it.boxes, ...(tmp ? [tmp] : [])].forEach((b) => { g.fillRect(b.x * s, b.y * s, b.w * s, b.h * s); g.strokeRect(b.x * s, b.y * s, b.w * s, b.h * s); });
+      [...it.boxes, ...(tmp && !tmp.pts ? [tmp] : [])].forEach((b) => { g.fillRect(b.x * s, b.y * s, b.w * s, b.h * s); g.strokeRect(b.x * s, b.y * s, b.w * s, b.h * s); });
+      g.strokeStyle = "rgba(255,170,60,.6)"; g.lineCap = g.lineJoin = "round";
+      for (const st of it.strokes) { g.lineWidth = st.r * 2 * s; g.beginPath(); st.pts.forEach(([x, y], i) => (i ? g.lineTo(x * s, y * s) : g.moveTo(x * s, y * s))); if (st.pts.length === 1) g.lineTo(st.pts[0][0] * s + 0.1, st.pts[0][1] * s); g.stroke(); }
     };
     it.redraw = redraw;
     el.addEventListener(kind === "images" ? "load" : "loadeddata", () => redraw());
@@ -297,13 +305,34 @@ function setupPage(kind) {
     const box = (a, b) => ({ x: Math.round(Math.min(a[0], b[0])), y: Math.round(Math.min(a[1], b[1])), w: Math.round(Math.abs(a[0] - b[0])), h: Math.round(Math.abs(a[1] - b[1])) });
     // Drawing a box: with a finger only after tapping "Mark a logo" (otherwise the thumb scrolls the page); a mouse can always draw
     let start = null; const stage = card.querySelector(".stage"), markb = card.querySelector(".markb");
-    const setDraw = (on) => { stage.classList.toggle("drawing", on); markb.classList.toggle("primary", on); markb.textContent = on ? "Drag on the photo… (tap to cancel)" : "✏️ Mark a logo"; };
+    const setDraw = (on) => { if (on && erb) setErase(false); stage.classList.toggle("drawing", on); markb.classList.toggle("primary", on); markb.textContent = on ? "Drag on the photo… (tap to cancel)" : "✏️ Mark a logo"; };
     markb.onclick = () => setDraw(!stage.classList.contains("drawing"));
-    cv.onpointerdown = (e) => { if (e.pointerType !== "mouse" && !stage.classList.contains("drawing")) return; start = pt(e); cv.setPointerCapture(e.pointerId); };
-    cv.onpointermove = (e) => { if (start) redraw(box(start, pt(e))); };
-    const endDraw = (e) => { if (!start) return; const b = box(start, pt(e)); start = null; if (b.w > 6 && b.h > 6) { it.boxes.push(b); setDraw(false); } redraw(); };
-    cv.onpointerup = endDraw; cv.onpointercancel = () => { start = null; redraw(); };
-    card.querySelector(".clr").onclick = () => { it.boxes = []; it.logo.textContent = ""; redraw(); };
+    let stroke = null; const erb = card.querySelector(".erb");
+    const erasing = () => stage.classList.contains("erasing");
+    const setErase = (on) => { stage.classList.toggle("erasing", on); if (erb) { erb.classList.toggle("primary", on); erb.textContent = on ? "🖌️ Painting… (tap to stop)" : "🖌️ Erase"; } if (on) setDraw(false); };
+    cv.onpointerdown = (e) => {
+      if (erasing()) { const [nw, nh] = it.size || it.natural(); stroke = { r: Math.max(3, Math.round(Math.min(nw, nh) * parseFloat(card.querySelector(".bsz").value))), pts: [pt(e)] }; it.strokes.push(stroke); clearPreview(); cv.setPointerCapture(e.pointerId); redraw(); return; }
+      if (e.pointerType !== "mouse" && !stage.classList.contains("drawing")) return; start = pt(e); cv.setPointerCapture(e.pointerId);
+    };
+    cv.onpointermove = (e) => { if (stroke) { stroke.pts.push(pt(e)); redraw(); } else if (start) redraw(box(start, pt(e))); };
+    const endDraw = (e) => { if (stroke) { stroke = null; return; } if (!start) return; const b = box(start, pt(e)); start = null; if (b.w > 6 && b.h > 6) { it.boxes.push(b); setDraw(false); clearPreview(); } redraw(); };
+    cv.onpointerup = endDraw; cv.onpointercancel = () => { stroke = null; start = null; redraw(); };
+    const clearPreview = () => { const p = stage.querySelector(".pview"); if (p) { p.remove(); const b = card.querySelector(".prev"); if (b) b.textContent = "👁 Preview"; } };
+    if (erb) {
+      erb.onclick = () => setErase(!erasing());
+      card.querySelector(".undo").onclick = () => { if (it.strokes.length) it.strokes.pop(); else it.boxes.pop(); clearPreview(); redraw(); };
+      card.querySelector(".prev").onclick = async (e) => {
+        const b = e.currentTarget;
+        if (stage.querySelector(".pview")) { clearPreview(); return; }
+        b.disabled = true; b.textContent = "Working…"; await sleep(30);
+        try {
+          const c = await editPhoto(it, readOpts(), () => {}, true), url = URL.createObjectURL(await c.convertToBlob({ type: "image/jpeg", quality: 0.9 }));
+          const pv = document.createElement("img"); pv.className = "pview"; pv.src = url; stage.insertBefore(pv, cv); b.textContent = "Show original";
+        } catch (x) { alert("Preview failed: " + x.message); b.textContent = "👁 Preview"; }
+        b.disabled = false;
+      };
+    }
+    card.querySelector(".clr").onclick = () => { it.boxes = []; it.strokes = []; it.logo.textContent = ""; clearPreview(); redraw(); };
     card.querySelector(".corner").onclick = () => { const [nw, nh] = it.size || it.natural(); if (!nw) return; const w = Math.round(nw * 0.18), h = Math.max(40, Math.round(nh * 0.08)); it.boxes.push({ x: nw - w, y: nh - h, w, h }); redraw(); };
     card.querySelector(".rm").onclick = () => { items = items.filter((x) => x !== it); card.remove(); refresh(); };
     const pb = card.querySelector(".play");
@@ -315,7 +344,7 @@ function setupPage(kind) {
   }
 
   function showTags(it, markers, blocks) {
-    it.info.innerHTML = (markers.length ? markers.map((m) => `<span class="tag bad">${esc(m.marker)}</span>`).join("") : `<span class="tag ok">No AI tags in metadata</span><div class="hint">Some AI tools also hide an invisible watermark in the picture itself (for example Google Gemini’s SynthID). This app can’t see that, so Instagram may still label the photo as AI.</div>`)
+    it.info.innerHTML = (markers.length ? markers.map((m) => `<span class="tag bad">${esc(m.marker)}</span>`).join("") : `<span class="tag ok">No AI tags in metadata</span>`)
       + (blocks && blocks.length ? `<div class="hint">${blocks.length} metadata block(s): ${esc(blocks.slice(0, 4).join("; "))}</div>` : "");
   }
 
@@ -344,10 +373,43 @@ function setupPage(kind) {
     it.redraw();
   }
 
+  function readOpts() {
+    const up = $(".upscale").value;
+    return { brand: $(".brand").checked, up, upscale: up === "ig" ? 1 : parseFloat(up), shape: kind === "images" ? $(".shape").value : "", skin: kind === "images" ? parseFloat($(".skin").value) : 0,
+      filt: getFilter(kind).id !== "none" ? getFilter(kind) : null };
+  }
+  // photo edits in order: known logos -> erased spots -> skin -> filter -> @tag -> shape -> HD upscale
+  async function editPhoto(it, o, step, preview = false) {
+    let im = { ...it.image, d: it.image.d.slice() };
+    if (it.boxes.length) { step("removing logo..."); await sleep(20); im = L.removeLogosFromPhoto(im, it.boxes, templates); }
+    if (it.strokes.length) {
+      step("erasing..."); await sleep(20);
+      const mc = new OffscreenCanvas(im.w, im.h), g = mc.getContext("2d"); g.strokeStyle = "#000"; g.lineCap = g.lineJoin = "round";
+      for (const st of it.strokes) { g.lineWidth = st.r * 2; g.beginPath(); st.pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); if (st.pts.length === 1) g.lineTo(st.pts[0][0] + 0.1, st.pts[0][1]); g.stroke(); }
+      const a = g.getImageData(0, 0, im.w, im.h).data, mask = new Uint8Array(im.w * im.h);
+      for (let i = 0; i < mask.length; i++) mask[i] = a[4 * i + 3] > 40 ? 255 : 0;
+      im = L.patchFill(im, mask);
+    }
+    if (o.skin > 0) { step("smoothing skin..."); await sleep(20); im = L.smoothSkin(im, o.skin); }
+    let c = new OffscreenCanvas(im.w, im.h), ctx = c.getContext("2d");
+    ctx.putImageData(L.toImageData(im), 0, 0);
+    if (o.filt) { step(`filter ${filterById(o.filt.id).name}...`); await sleep(20); const fd = ctx.getImageData(0, 0, im.w, im.h); applyFilter(fd, o.filt.id, o.filt.strength); ctx.putImageData(fd, 0, 0); }
+    if (o.brand && it.boxes.length) for (const b of it.boxes) drawTag(ctx, b);
+    let cur = null;
+    if (o.shape) { cur = L.cropTo(L.fromImageData(ctx.getImageData(0, 0, c.width, c.height)), o.shape); }
+    const factor = o.up === "ig" ? ((cur || im).w < 1080 ? 1080 / (cur || im).w : 1) : o.upscale;
+    if (!preview && factor > 1.01) {
+      step("upscaling (HD)..."); await sleep(20);
+      cur = L.upscaleHD(cur || L.fromImageData(ctx.getImageData(0, 0, c.width, c.height)), factor);
+    }
+    if (cur) { c = new OffscreenCanvas(cur.w, cur.h); c.getContext("2d").putImageData(L.toImageData(cur), 0, 0); }
+    c.hd = !preview && factor > 1.01;
+    return c;
+  }
+
   async function clean() {
     $(".go").disabled = true; $(".results").innerHTML = ""; const savedAll = [];
-    const brand = $(".brand").checked, upscale = parseFloat($(".upscale").value);
-    const filt = getFilter(kind).id !== "none" ? getFilter(kind) : null;
+    const o = readOpts(), { brand, upscale, filt } = o;
     for (let i = 0; i < items.length; i++) {
       const it = items[i], pre = `${i + 1}/${items.length}: `;
       try {
@@ -355,25 +417,17 @@ function setupPage(kind) {
         if (kind === "images") {
           status(pre + "cleaning..."); await sleep(30);
           const ext = { jpeg: "jpg", png: "png", webp: "webp" }[it.format];
-          if (!it.boxes.length && upscale <= 1 && !filt) { blob = new Blob([M.stripImage(it.bytes)]); note = "Picture untouched - identical quality"; name = `IMG_${stamp()}.${ext}`; }
+          const edited = it.boxes.length || it.strokes.length || o.skin > 0 || o.shape || filt || upscale > 1 || (o.up === "ig" && it.size[0] < 1080);
+          if (!edited) { blob = new Blob([M.stripImage(it.bytes)]); note = "Picture untouched - identical quality"; name = `IMG_${stamp()}.${ext}`; }
           else {
-            let im = { ...it.image, d: it.image.d.slice() };
-            if (it.boxes.length) im = L.removeLogosFromPhoto(im, it.boxes, templates);
-            const c = new OffscreenCanvas(im.w, im.h), ctx = c.getContext("2d");
-            ctx.putImageData(L.toImageData(im), 0, 0);
-            if (filt) { status(pre + `filter ${filterById(filt.id).name}...`); await sleep(20); const fd = ctx.getImageData(0, 0, im.w, im.h); applyFilter(fd, filt.id, filt.strength); ctx.putImageData(fd, 0, 0); }
-            if (brand && it.boxes.length) for (const b of it.boxes) drawTag(ctx, b);
-            let outCanvas = c;
-            if (upscale > 1) {                // natural Lanczos + very gentle sharpening (same as the laptop)
-              status(pre + "upscaling..."); await sleep(20);
-              const up = L.upscaleImage(L.fromImageData(ctx.getImageData(0, 0, im.w, im.h)), upscale);
-              outCanvas = new OffscreenCanvas(up.w, up.h); outCanvas.getContext("2d").putImageData(L.toImageData(up), 0, 0);
-            }
+            const outCanvas = await editPhoto(it, o, (w) => status(pre + w));
             const type = it.format === "png" ? "image/png" : it.format === "webp" ? "image/webp" : "image/jpeg";
             const enc = await outCanvas.convertToBlob({ type, quality: type === "image/webp" ? 1 : 0.98 });
             const got = enc.type || type, out = new Uint8Array(await enc.arrayBuffer());
             blob = new Blob([M.stripImage(out)], { type: got });
-            note = [it.boxes.length ? "Logo removed" + (brand ? " + @avikaslife tag" : "") : "", filt ? `filter ${filterLabel(filt)}` : "", upscale > 1 ? `upscaled ${upscale}x to ${outCanvas.width}x${outCanvas.height}` : ""].filter(Boolean).join(", ") + " - saved at max quality";
+            const grew = !!outCanvas.hd;
+            note = [it.boxes.length ? "Logo removed" + (brand ? " + @avikaslife tag" : "") : "", it.strokes.length ? "marked spots erased" : "", o.skin > 0 ? "skin smoothed" : "", filt ? `filter ${filterLabel(filt)}` : "",
+              o.shape ? `cropped to ${o.shape}` : "", grew ? `HD upscaled to ${outCanvas.width}x${outCanvas.height}` : ""].filter(Boolean).join(", ") + " - saved at max quality";
             name = `IMG_${stamp()}.${{ "image/png": "png", "image/webp": "webp" }[got] || "jpg"}`;
           }
         } else {

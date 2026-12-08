@@ -484,3 +484,195 @@ export function saveLogoTemplate(M, templates) {
   localStorage.setItem(LS_KEY, JSON.stringify(stored));
   return true;
 }
+
+// ================================================================== cleaner editor (08/12/2026)
+// ------------------------------------------------------------------ object eraser: PatchMatch fill
+// Fills a painted area with real texture copied from around it (coarse to fine), instead of smearing the
+// edges inwards - looks natural for bigger objects, text and logos on grass, sky, walls, skin, fabric.
+function lcg(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+function resizeF(d, w, h, ch, nw, nh, interp) {
+  const s = f32(h, w, ch, d), o = new cv.Mat(); cv.resize(s, o, new cv.Size(nw, nh), 0, 0, interp); s.delete(); return take32(o);
+}
+function fillLevel(I, hole, w, h, init, rnd, iters, sharp = false) {
+  const P = 3, n = w * h;                                   // 7x7 patches
+  // known-only source centres and the targets (patches touching the hole)
+  const near = dilate(hole, h, w, 2 * P + 1), src = [];
+  const okS = new Uint8Array(n), isT = new Uint8Array(n);
+  for (let y = P; y < h - P; y++) for (let x = P; x < w - P; x++) { const i = y * w + x; if (!near[i]) { okS[i] = 1; src.push(i); } else isT[i] = 1; }
+  if (src.length < 20) return false;
+  const T = []; for (let i = 0; i < n; i++) if (isT[i]) T.push(i);
+  const nn = new Int32Array(n).fill(-1), nd = new Float64Array(n);
+  for (const t of T) { const g = init && init[t]; nn[t] = g >= 0 && okS[g] ? g : src[(rnd() * src.length) | 0]; }
+  let known = false;                                       // coarsest level, first round: compare only the known pixels
+  const distK = (t, s, best) => {
+    let d = 0;
+    for (let dy = -P; dy <= P; dy++) for (let dx = -P; dx <= P; dx++) {
+      const p = t + dy * w + dx; if (hole[p]) continue;
+      const a = 3 * p, b = 3 * (s + dy * w + dx);
+      for (let k = 0; k < 3; k++) { const e = I[a + k] - I[b + k]; d += e * e; }
+      if (d >= best) return d;
+    }
+    return d;
+  };
+  const distF = (t, s, best) => {
+    let d = 0;
+    for (let dy = -P; dy <= P; dy++) {
+      let a = 3 * (t + dy * w - P), b = 3 * (s + dy * w - P);
+      for (let k = 0; k < 3 * (2 * P + 1); k++) { const e = I[a + k] - I[b + k]; d += e * e; }
+      if (d >= best) return d;
+    }
+    return d;
+  };
+  const dist = (t, s, best) => (known ? distK(t, s, best) : distF(t, s, best));
+  const acc = new Float64Array(3 * n), ws = new Float64Array(n);
+  for (let it = 0; it < iters; it++) {
+    known = !init && it === 0;
+    for (const t of T) nd[t] = dist(t, nn[t], Infinity);
+    for (let pass = 0; pass < 2; pass++) {                  // PatchMatch: propagate + random search
+      const dir = pass ? -1 : 1;
+      for (let k = 0; k < T.length; k++) {
+        const t = T[pass ? T.length - 1 - k : k];
+        let best = nn[t], bd = nd[t];
+        for (const nb of [t - dir, t - dir * w]) {
+          if (nb < 0 || nb >= n || !isT[nb]) continue;
+          const c = nn[nb] + (t - nb);
+          if (c >= 0 && c < n && okS[c] && c !== best) { const d = dist(t, c, bd); if (d < bd) { bd = d; best = c; } }
+        }
+        const bx = best % w, by = (best / w) | 0;
+        for (let R = Math.max(w, h); R >= 1; R >>= 1) {
+          const cx = Math.min(w - 1 - P, Math.max(P, bx + Math.round((rnd() * 2 - 1) * R))), cy = Math.min(h - 1 - P, Math.max(P, by + Math.round((rnd() * 2 - 1) * R)));
+          const c = cy * w + cx; if (!okS[c] || c === best) continue;
+          const d = dist(t, c, bd); if (d < bd) { bd = d; best = c; }
+        }
+        nn[t] = best; nd[t] = bd;
+      }
+    }
+    // vote: every hole pixel = weighted average of the patches that cover it
+    const ds = T.map((t) => nd[t]).sort((a, b) => a - b), sig = Math.max(1, ds[Math.floor(ds.length * 0.25)] || 1);
+    acc.fill(0); ws.fill(0);
+    for (const t of T) {
+      const wgt = Math.exp(-nd[t] / (2 * sig)) + 1e-6, s = nn[t];
+      for (let dy = -P; dy <= P; dy++) for (let dx = -P; dx <= P; dx++) {
+        const p = t + dy * w + dx; if (!hole[p]) continue;
+        const q = 3 * (s + dy * w + dx);
+        acc[3 * p] += wgt * I[q]; acc[3 * p + 1] += wgt * I[q + 1]; acc[3 * p + 2] += wgt * I[q + 2]; ws[p] += wgt;
+      }
+    }
+    for (let p = 0; p < n; p++) if (hole[p] && ws[p] > 0) { I[3 * p] = acc[3 * p] / ws[p]; I[3 * p + 1] = acc[3 * p + 1] / ws[p]; I[3 * p + 2] = acc[3 * p + 2] / ws[p]; }
+  }
+  if (sharp) {                                              // finest level: each pixel from its single best patch (no blur)
+    for (const t of T) nd[t] = dist(t, nn[t], Infinity);
+    const bd = new Float64Array(n).fill(Infinity), O = Float32Array.from(I);
+    for (const t of T) for (let dy = -P; dy <= P; dy++) for (let dx = -P; dx <= P; dx++) {
+      const p = t + dy * w + dx; if (!hole[p]) continue;
+      const dd = nd[t] * (1 + 0.08 * (dx * dx + dy * dy));          // prefer the patch centred nearest
+      if (dd < bd[p]) { bd[p] = dd; const q = 3 * (nn[t] + dy * w + dx); O[3 * p] = I[q]; O[3 * p + 1] = I[q + 1]; O[3 * p + 2] = I[q + 2]; }
+    }
+    I.set(O);
+  }
+  return nn;
+}
+function fillWindow(c, mask, rnd) {
+  const levels = [{ w: c.w, h: c.h, I: Float32Array.from(c.d), m: mask }];
+  for (;;) {
+    const L0 = levels[levels.length - 1]; let x0 = L0.w, y0 = L0.h, x1 = 0, y1 = 0;
+    for (let i = 0; i < L0.m.length; i++) if (L0.m[i]) { const x = i % L0.w, y = (i / L0.w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (Math.max(x1 - x0, y1 - y0) <= 12 || Math.min(L0.w, L0.h) < 40) break;
+    const w = L0.w >> 1, h = L0.h >> 1;
+    const mf = resizeF(Float32Array.from(L0.m, (v) => (v ? 1 : 0)), L0.w, L0.h, 1, w, h, cv.INTER_AREA);
+    levels.push({ w, h, I: resizeF(L0.I, L0.w, L0.h, 3, w, h, cv.INTER_AREA), m: Uint8Array.from(mf, (v) => (v > 0.01 ? 255 : 0)) });
+  }
+  let prev = null, prevNN = null;
+  for (let li = levels.length - 1; li >= 0; li--) {
+    const { w, h, I, m } = levels[li];
+    if (!prev) {                                            // coarsest: start from the smooth edge fill
+      const u = img(w, h, Uint8Array.from(I, (v) => clamp(Math.round(v), 0, 255))), t = inpaint(u, m, 3).d;
+      for (let i = 0; i < m.length; i++) if (m[i]) for (let k = 0; k < 3; k++) I[3 * i + k] = t[3 * i + k];
+    } else {
+      const up = resizeF(prev.I, prev.w, prev.h, 3, w, h, cv.INTER_LINEAR);
+      for (let i = 0; i < m.length; i++) if (m[i]) for (let k = 0; k < 3; k++) I[3 * i + k] = up[3 * i + k];
+    }
+    let init = null;
+    if (prevNN) {                                           // carry the matches up one level
+      init = new Int32Array(w * h).fill(-1);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const px = Math.min(prev.w - 1, x >> 1), py = Math.min(prev.h - 1, y >> 1), s = prevNN[py * prev.w + px];
+        if (s >= 0) { const sx = Math.min(w - 1, 2 * (s % prev.w) + (x & 1)), sy = Math.min(h - 1, 2 * ((s / prev.w) | 0) + (y & 1)); init[y * w + x] = sy * w + sx; }
+      }
+    }
+    const nn = fillLevel(I, m, w, h, init, rnd, li === levels.length - 1 ? 16 : li === 0 ? 4 : 8, li === 0);
+    if (!nn) return null;
+    prev = levels[li]; prevNN = nn;
+  }
+  return img(c.w, c.h, Uint8Array.from(levels[0].I, (v) => clamp(Math.round(v), 0, 255)));
+}
+// mask: Uint8Array (w*h), non-zero = erase. Each painted blob is filled from a window around it.
+export function patchFill(im, mask, seed = 7) {
+  const rnd = lcg(seed), m8 = u8c1(im.h, im.w, Uint8Array.from(mask, (v) => (v ? 255 : 0)));
+  const lab = new cv.Mat(), stats = new cv.Mat(), cen = new cv.Mat();
+  const nl = cv.connectedComponentsWithStats(m8, lab, stats, cen, 8, cv.CV_32S);
+  const st = Int32Array.from(stats.data32S); m8.delete(); lab.delete(); stats.delete(); cen.delete();
+  const out = { ...im, d: im.d.slice() };
+  for (let k = 1; k < nl; k++) {
+    const bx = st[k * 5], by = st[k * 5 + 1], bw = st[k * 5 + 2], bh = st[k * 5 + 3];
+    const mg = Math.max(40, Math.round(Math.max(bw, bh) * 1.2));
+    const x0 = Math.max(0, bx - mg), y0 = Math.max(0, by - mg), x1 = Math.min(im.w, bx + bw + mg), y1 = Math.min(im.h, by + bh + mg);
+    const c = crop(out, x0, y0, x1, y1), cw = x1 - x0, cm = new Uint8Array(cw * (y1 - y0));
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (mask[y * im.w + x]) cm[(y - y0) * cw + x - x0] = 255;
+    const grown = dilate(cm, y1 - y0, cw, 5);                // a little extra so no outline of the object is left
+    const r = fillWindow(c, grown, rnd) || inpaint(c, grown, 5);
+    paste(out, r, x0, y0);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ smooth skin (keeps eyes, hair, edges sharp)
+export function smoothSkin(im, amount) {        // amount 0..1
+  if (!(amount > 0)) return im;
+  const s = u8c3(im), b = new cv.Mat(), y = new cv.Mat();
+  const k = Math.max(5, Math.round(Math.min(im.w, im.h) / 150)) | 1;
+  cv.bilateralFilter(s, b, k, 30 + 30 * amount, k * 1.5, cv.BORDER_REFLECT);
+  cv.cvtColor(s, y, cv.COLOR_RGB2YCrCb); s.delete();
+  const yd = y.data, n = im.w * im.h, sk = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const cr = yd[3 * i + 1], cb = yd[3 * i + 2]; sk[i] = cr >= 135 && cr <= 178 && cb >= 80 && cb <= 130 && yd[3 * i] > 45 ? 1 : 0; }
+  y.delete();
+  const sm = blurF(sk, im.h, im.w, 1, Math.max(2, k / 2)), bd = b.data, o = img(im.w, im.h);
+  for (let i = 0; i < n; i++) { const a = Math.min(1, sm[i]) * (0.45 + 0.4 * amount); for (let c = 0; c < 3; c++) o.d[3 * i + c] = Math.round(im.d[3 * i + c] * (1 - a) + bd[3 * i + c] * a); }
+  b.delete();
+  return o;
+}
+
+// ------------------------------------------------------------------ crop to an Instagram shape (centred)
+export const SHAPES = { "4:5": 4 / 5, "1:1": 1, "9:16": 9 / 16, "1.91:1": 1.91 };
+export function cropTo(im, shape) {
+  const r = SHAPES[shape]; if (!r) return im;
+  let w = im.w, h = Math.round(im.w / r); if (h > im.h) { h = im.h; w = Math.round(im.h * r); }
+  const x0 = (im.w - w) >> 1, y0 = (im.h - h) >> 1;
+  return w === im.w && h === im.h ? im : crop(im, x0, y0, x0 + w, y0 + h);
+}
+
+// ------------------------------------------------------------------ HD upscaler
+// Lanczos, then back-projection (the big picture is corrected until shrinking it gives back the original
+// exactly - recovers real sharpness), then edge sharpening clamped to the local light/dark range (no halos).
+export const UPSCALE_MAX = 4096;
+export function upscaleHD(im, factor) {
+  let k = Math.min(factor, UPSCALE_MAX / Math.max(im.w, im.h));
+  const nw = Math.round(im.w * k), nh = Math.round(im.h * k), big = new cv.Size(nw, nh), small = new cv.Size(im.w, im.h);
+  if (k <= 1.01) return im;
+  const s8 = u8c3(im), src = new cv.Mat(); s8.convertTo(src, cv.CV_32FC3); s8.delete();
+  const pre = new cv.Mat(); cv.bilateralFilter(src, pre, 5, 12, 2, cv.BORDER_REFLECT);   // calm JPEG blocks first
+  const up = new cv.Mat(); cv.resize(pre, up, big, 0, 0, cv.INTER_LANCZOS4);
+  const dn = new cv.Mat(), err = new cv.Mat(), eu = new cv.Mat();
+  for (let it = 0; it < 3; it++) {
+    cv.resize(up, dn, small, 0, 0, cv.INTER_AREA); cv.subtract(pre, dn, err);
+    cv.resize(err, eu, big, 0, 0, cv.INTER_CUBIC); cv.add(up, eu, up);
+  }
+  src.delete(); pre.delete(); dn.delete(); err.delete(); eu.delete();
+  const bl = new cv.Mat(), sh = new cv.Mat(), mx = new cv.Mat(), mn = new cv.Mat(), ker = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3));
+  cv.GaussianBlur(up, bl, new cv.Size(0, 0), Math.max(0.8, k * 0.45), 0, cv.BORDER_REFLECT);
+  cv.addWeighted(up, 1.6, bl, -0.6, 0, sh);
+  cv.dilate(up, mx, ker); cv.erode(up, mn, ker); cv.min(sh, mx, sh); cv.max(sh, mn, sh);
+  const o8 = new cv.Mat(); sh.convertTo(o8, cv.CV_8UC3);
+  up.delete(); bl.delete(); sh.delete(); mx.delete(); mn.delete(); ker.delete();
+  return img(nw, nh, take8(o8));
+}

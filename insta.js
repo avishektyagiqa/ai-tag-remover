@@ -690,10 +690,9 @@ export function setupAuto(root, menu) {
       $(".astatus").innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
           <div><b>Auto-reply is ${on ? (st.paused ? "paused today" : "ON") : "OFF"}</b>
-            <div class="hint">${on ? (st.paused ? `Back tomorrow at ${s.startHour}:${String(s.startMin || 0).padStart(2, "0")}.` : `${st.fast && st.latest ? `<b>⚡ Fast mode for your new post until ${new Date(st.fastUntil || st.latest.at + 90 * 60000).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}</b> - its comments are checked every 10 minutes and answered first, one a minute.<br>` : ""}Looks for new comments every 15 minutes and replies about every 2 minutes, 7:45 AM - 11 PM (India time). Your newest post always goes first; for 90 minutes after you post, fast mode (checks every 10 minutes, quick replies). Comments that need you get a notification 7:45 AM - 10 PM; the night ones wait until 7:45 AM. When someone answers your reply with only an emoji or a GIF, that's the end of the chat - no reply.`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
+            <div class="hint">${on ? (st.paused ? `Back tomorrow at ${s.startHour}:${String(s.startMin || 0).padStart(2, "0")}.` : `${st.fast && st.latest ? `<b>⚡ Fast mode for your new post until ${new Date(st.latest.at + 90 * 60000).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}</b> - its comments are checked every 10 minutes and answered first, one a minute.<br>` : ""}Looks for new comments every 15 minutes and replies about every 2 minutes, 7:45 AM - 11 PM (India time). Your newest post always goes first; for 90 minutes after you post, fast mode (checks every 10 minutes, quick replies). Comments that need you get a notification 7:45 AM - 10 PM; the night ones wait until 7:45 AM. When someone answers your reply with only an emoji or a GIF, that's the end of the chat - no reply.`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
           <input type="checkbox" class="ena" ${on ? "checked" : ""}>
         </div>
-        ${on && !st.paused ? `<label class="fastrow"><span>⚡ <b>Fast mode</b><span class="hint"> · ${st.fast ? "on" : "off"} - your newest post checked every 10 minutes and answered first, for 90 minutes. Turns on by itself when you post.</span></span><input type="checkbox" class="fastsw" ${st.fast ? "checked" : ""}></label>` : ""}
         <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Pace: <select class="gap"><option value="1">1 reply / min</option><option value="2">1 reply / 2 min</option><option value="3">1 reply / 3 min</option><option value="5">1 reply / 5 min</option></select></span><span>Max ${s.perRun}/hour</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span></div>
         <div class="hint">Style: learned from ${st.style.learnedFrom} of your replies${st.style.learnedAt ? ` (${when(st.style.learnedAt)})` : ""}, ${st.style.approvedRules} of your own answers. Re-learns every Monday 8:00.</div>
         ${s.ai === "suggest" ? `<div class="aitrial">🤖 <b>Gemma trial</b> · day ${Math.floor((Date.now() - (s.aiSince || Date.now())) / 864e5) + 1} · Gemma writes every reply and <b>each one waits for your ✓</b> in Needs OK. It keeps running until you say it should end.</div>` : ""}
@@ -706,14 +705,6 @@ export function setupAuto(root, menu) {
         const want = e.target.checked;
         if (want && !confirm(`Turn auto-reply ON?\n\nFrom 7:45 AM to 11 PM the app will reply to comments on your posts by itself (max ${s.perRun} per hour, ${s.perDay} per day), and hide comments that mention AI or are spam. Items in "Needs OK" still wait for you.`)) { e.target.checked = false; return; }
         try { await api("POST", `/api/auto/settings?${profiles.q()}`, { enabled: want }); } catch (x) { alert(x.message); }
-        status();
-      };
-      if ($(".fastsw")) $(".fastsw").onchange = async (e) => {        // fast mode by hand (09/12/2026)
-        const want = e.target.checked;
-        try {
-          const r = await api("POST", `/api/auto/settings?${profiles.q()}`, { fast: want });
-          if (want && !r.fast) alert("Fast mode will start once the helper has seen your newest post (in a minute or two).");
-        } catch (x) { alert(x.message); e.target.checked = !want; }
         status();
       };
       $(".check").onclick = async () => {
@@ -876,6 +867,105 @@ function lineSvg(points, fmt = (v) => v) {   // points: [[label, value]]
   s += `<text x="${x(0)}" y="${Hh - 4}" class="tick">${esc(points[0][0])}</text><text x="${x(last)}" y="${Hh - 4}" class="tick" text-anchor="end">${esc(points[last][0])}</text>`;
   return { svg: s + `</svg>`, pts: points.map((p, i) => ({ x: x(i), label: `${p[0]}: ${fmt(p[1])}` })) };
 }
+// bars that can go below zero (a day with more unfollows than follows); null = no count that day
+function signedBarsSvg(vals, labels, fmt = (v) => v, tickEvery = 1) {
+  const W = 320, Hh = 130, top = 14, bot = 18, n = vals.length, slot = (W - 8) / Math.max(1, n), bw = Math.max(1, Math.min(22, slot - (slot > 4 ? 2 : 0.5)));
+  const nums = vals.filter((v) => v != null), hi = Math.max(0, ...nums), lo = Math.min(0, ...nums), span = Math.max(1, hi - lo);
+  const y = (v) => top + ((Hh - top - bot) * (hi - v)) / span, y0 = y(0), mi = nums.length ? vals.indexOf(Math.max(...nums)) : -1;
+  let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img"><line x1="4" x2="${W - 4}" y1="${y0}" y2="${y0}" class="axis"/>`;
+  const pts = [];
+  vals.forEach((v, i) => {
+    const cx = 4 + slot * i + slot / 2, x = cx - bw / 2;
+    if (v != null && v !== 0) {
+      const yv = y(v), h = Math.abs(yv - y0), r = Math.min(bw > 6 ? 4 : 1, h);
+      s += v > 0
+        ? `<path d="M${x},${y0} V${yv + r} Q${x},${yv} ${x + r},${yv} H${x + bw - r} Q${x + bw},${yv} ${x + bw},${yv + r} V${y0} Z" fill="${CH}"/>`
+        : `<path d="M${x},${y0} V${yv - r} Q${x},${yv} ${x + r},${yv} H${x + bw - r} Q${x + bw},${yv} ${x + bw},${yv - r} V${y0} Z" fill="${CH}" opacity=".55"/>`;
+    }
+    if (i % tickEvery === 0) s += `<text x="${cx}" y="${Hh - 4}" class="tick" text-anchor="middle">${esc(labels[i])}</text>`;
+    if (i === mi && v > 0) s += `<text x="${Math.min(W - 20, Math.max(16, cx))}" y="${y(v) - 4}" class="val" text-anchor="middle">${esc(fmt(v))}</text>`;
+    pts.push({ x: cx, label: `${labels[i]}: ${v == null ? "no count" : fmt(v)}` });
+  });
+  return { svg: s + `</svg>`, pts };
+}
+
+// ---- Followers card (08/12/2026): like Instagram's insights - Today / 7 / 30 / 90 days / Year / All, by day, week or month
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dAdd = (d, k) => new Date(Date.parse(d + "T00:00:00Z") + k * 86400000).toISOString().slice(0, 10);
+const dmy = (d) => d.split("-").reverse().join("/");
+const dShort = (d) => `${+d.slice(8)} ${MON[+d.slice(5, 7) - 1]}`;
+const sgn = (v) => (v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toLocaleString());
+export function followerStats(f) {      // pure maths, also used by the tests
+  const start = Object.fromEntries((f.days || []).filter((x) => x[1] != null)), today = f.today;
+  const end = (d) => (d === today ? f.now : start[dAdd(d, 1)] ?? null);              // followers at the end of a day
+  const gain = (d) => (start[d] != null && end(d) != null ? end(d) - start[d] : null);
+  const first = Object.keys(start).sort()[0] || today;
+  return { start, end, gain, first, today };
+}
+function followersCard(el, f) {
+  const S = followerStats(f), RANGES = [["today", "Today"], ["7", "7 days"], ["30", "30 days"], ["90", "90 days"], ["365", "Year"], ["all", "All"]];
+  let range = localStorage.getItem("dashRange") || "7", group = null, picked = null;
+  const render = () => {
+    const isToday = range === "today";
+    const n = range === "all" ? Math.max(1, Math.round((Date.parse(S.today) - Date.parse(S.first)) / 86400000) + 1) : isToday ? 1 : +range;
+    const from = dAdd(S.today, -(n - 1)), dates = Array.from({ length: n }, (_, i) => dAdd(from, i)).filter((d) => d >= S.first);
+    const g = group || (n <= 31 ? "day" : n <= 120 ? "week" : "month");
+    // headline: gained in this range, and the range before it
+    const base = S.start[dates[0]] ?? null, gained = base != null && f.now != null ? f.now - base : null;
+    const prevBase = S.start[dAdd(dates[0] || S.today, -n)] ?? null, prev = base != null && prevBase != null ? base - prevBase : null;
+    const label = isToday ? "today" : range === "all" || (dates[0] && dates[0] > from) ? `since ${dmy(dates[0] || S.first)}` : range === "365" ? "in the last year" : `in the last ${n} days`;
+    const prevTxt = prev == null ? "" : isToday ? `yesterday ${sgn(prev)}` : `previous ${n} days ${sgn(prev)}`;
+    let line, bars, sub;
+    if (isToday) {                     // by hour
+      const hrs = (f.hours || []).filter((h) => h[0].startsWith(S.today) && h[1] != null);
+      const pts = [...hrs.map((h) => [`${+h[0].slice(11)}:00`, h[1]]), ...(f.now != null ? [["now", f.now]] : [])];
+      line = pts.length >= 2 ? lineSvg(pts, (v) => Number(v).toLocaleString()) : null;
+      const hv = hrs.map((h, i) => (i + 1 < hrs.length ? hrs[i + 1][1] : f.now) - h[1]);
+      bars = hrs.length ? signedBarsSvg(hv, hrs.map((h) => String(+h[0].slice(11))), (v) => `${sgn(v)} followers`, Math.max(1, Math.ceil(hrs.length / 8))) : null;
+      sub = "Per hour, India time";
+    } else {
+      const pts = dates.filter((d) => S.end(d) != null).map((d) => [dShort(d), S.end(d)]);
+      line = pts.length >= 2 ? lineSvg(pts, (v) => Number(v).toLocaleString()) : null;
+      const buckets = [];             // [label, gained, from, to]
+      for (const d of dates) {
+        const k = g === "day" ? d : g === "week" ? dAdd(d, -((new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7)) : d.slice(0, 7);
+        const v = S.gain(d), b = buckets[buckets.length - 1];
+        if (b && b.k === k) { if (v != null) b.v = (b.v ?? 0) + v; b.to = d; } else buckets.push({ k, v, from: d, to: d });
+      }
+      const lab = (b) => (g === "day" ? dShort(b.k) : g === "week" ? `wk ${dShort(b.from)}` : `${MON[+b.k.slice(5) - 1]} ${b.k.slice(2, 4)}`);
+      bars = buckets.length ? signedBarsSvg(buckets.map((b) => b.v), buckets.map(lab), (v) => `${sgn(v)} followers`, Math.max(1, Math.ceil(buckets.length / 7))) : null;
+      if (bars) bars.pts = bars.pts.map((p, i) => ({ ...p, label: `${g === "day" ? dmy(buckets[i].from) : `${dmy(buckets[i].from)} – ${dmy(buckets[i].to)}`}: ${buckets[i].v == null ? "no count" : sgn(buckets[i].v) + " followers"}` }));
+      sub = `Gained per ${g}`;
+    }
+    const rows = isToday ? [] : [...dates].reverse().filter((d) => S.start[d] != null);
+    el.innerHTML = `<div class="ctitle">Followers</div>
+      <div class="segs fr">${RANGES.map(([k, t]) => `<button data-r="${k}" class="${k === range ? "on" : ""}">${t}</button>`).join("")}</div>
+      <div class="fsum"><b>${f.now == null ? "–" : f.now.toLocaleString()}</b><span>followers</span>
+        <b class="${gained > 0 ? "up" : gained < 0 ? "down" : ""}">${sgn(gained)}</b><span>${esc(label)}${prevTxt ? ` · ${esc(prevTxt)}` : ""}</span></div>
+      ${line ? chartBox(isToday ? "Followers through the day" : "Total followers", isToday ? "Counted every hour" : `${dmy(dates[0])} – ${dmy(S.today)}`, line) : `<div class="hint" style="margin-top:6px">${isToday ? "The hourly graph fills in as the day goes - the helper counts once an hour." : "Not enough days counted yet for this graph."}</div>`}
+      ${!isToday && n > 31 ? `<div class="seg2 fg" style="margin-top:10px;width:max-content">${["day", "week", "month"].map((k) => `<button data-g="${k}" class="${k === g ? "on" : ""}">${k[0].toUpperCase() + k.slice(1)}s</button>`).join("")}</div>` : ""}
+      ${bars ? `<div class="fbars">${chartBox(isToday ? "Gained each hour" : sub, "Tap a bar for the number · faded = lost followers", bars)}</div>` : ""}
+      ${rows.length ? `<details class="fdays"><summary>Every day (${rows.length})</summary><table><tr><th>Date</th><th>Followers</th><th>Gained</th></tr>${rows.map((d) => `<tr><td>${dmy(d)}</td><td>${S.end(d) == null ? "–" : S.end(d).toLocaleString()}</td><td class="${S.gain(d) > 0 ? "up" : S.gain(d) < 0 ? "down" : ""}">${sgn(S.gain(d))}</td></tr>`).join("")}</table></details>` : ""}
+      <label class="flook hint">Look up a day <input type="date" min="${S.first}" max="${S.today}" value="${picked || ""}"></label><div class="fres"></div>
+      <div class="hint" style="margin-top:6px">Counting started ${dmy(S.first)} - Instagram doesn't let this app read older follower history.</div>`;
+    const showDay = (d) => {
+      const out = el.querySelector(".fres");
+      if (!d) { out.textContent = ""; return; }
+      const v = S.gain(d);
+      out.innerHTML = S.start[d] == null ? `<div class="hint">No count for ${dmy(d)} (counting started ${dmy(S.first)}).</div>`
+        : `<div class="fday"><b class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${sgn(v)}</b> on ${dmy(d)}${d === S.today ? " (so far)" : ""} · started at ${S.start[d].toLocaleString()}, ended at ${S.end(d) == null ? "–" : S.end(d).toLocaleString()}</div>`;
+    };
+    showDay(picked);
+    el.querySelector(".flook input").onchange = (e) => { picked = e.target.value; showDay(picked); };
+    el.querySelectorAll("[data-r]").forEach((b) => (b.onclick = () => { range = b.dataset.r; group = null; localStorage.setItem("dashRange", range); render(); }));
+    el.querySelectorAll("[data-g]").forEach((b) => (b.onclick = () => { group = b.dataset.g; render(); }));
+    const cw = el.querySelectorAll(".cwrap");
+    if (line) chartTip(cw[0], line.pts);
+    if (bars) chartTip(el.querySelector(".fbars .cwrap"), bars.pts);
+  };
+  render();
+}
+
 const chartBox = (title, sub, c) => `<div class="cwrap"><div class="ctitle">${title}</div>${sub ? `<div class="hint">${sub}</div>` : ""}<div class="cplot">${c.svg}<div class="ctip" hidden></div></div></div>`;
 
 export function setupDashboard(root, menu, go = () => {}) {
@@ -900,29 +990,29 @@ export function setupDashboard(root, menu, go = () => {}) {
     if (!c) return;
     const q = profiles.q();
     $(".dtiles").innerHTML = `<p class="hint">Loading...</p>`;
-    const [rep, bt, posts, stat, dms] = await Promise.all([
+    const [rep, bt, posts, stat, dms, fol] = await Promise.all([
       api("GET", `/api/report?${q}`).catch((e) => ({ error: e.message })),
       api("GET", `/api/best-times?${q}`).catch(() => null),
       api("GET", `/api/posts?${q}`).catch(() => []),
       api("GET", `/api/status?${q}`).catch(() => null),
       api("GET", `/api/dm/threads?limit=25&${q}`).catch(() => null),
+      api("GET", `/api/followers?${q}`).catch(() => null),
     ]);
     if (rep.error) { $(".dtiles").innerHTML = `<p class="hint">${esc(rep.error)}</p>`; return; }
     // ---- headline tiles
-    $(".dtiles").innerHTML = [
+    $(".dtiles").innerHTML = `<div class="dtiles small" style="grid-column:1/-1;margin:0">${[
       tile(n(rep.followers), "followers"),
+      tile(signed(rep.gainedToday), "gained today", rep.gainedToday > 0 ? "up" : rep.gainedToday < 0 ? "down" : ""),
       tile(signed(rep.gained), rep.gained == null ? "gained (counting started)" : "gained this week", rep.gained > 0 ? "up" : rep.gained < 0 ? "down" : ""),
       tile(signed(rep.gained30), rep.gained30 == null ? "gained 30 days" : "gained 30 days", rep.gained30 > 0 ? "up" : rep.gained30 < 0 ? "down" : ""),
+    ].join("")}</div>` + [
       tile(rep.posts, "posts"), tile(n(rep.likes), "likes"), tile(n(rep.comments), "comments"),
       tile(n(rep.avgLikes), "likes per post"), tile(rep.engagement == null ? "–" : rep.engagement + "%", "engagement"),
       tile(rep.needsOk, "need your OK", rep.needsOk ? "warn" : "", "comments"),
     ].join("");
-    // ---- followers trend
-    const hist = (rep.history || []).filter((h) => h[1] != null);
-    if (hist.length >= 2) {
-      const ch = lineSvg(hist.map(([d, v]) => [md(d), v]), n);
-      $(".dfoll").innerHTML = chartBox("Followers", `Last ${hist.length} days`, ch); chartTip($(".dfoll .cwrap"), ch.pts);
-    } else $(".dfoll").innerHTML = `<div class="ctitle">Followers</div><div class="hint">The follower chart fills in day by day - the helper counts your followers once a day (started ${rep.history && rep.history[0] ? md(rep.history[0][0]) : "today"}).</div>`;
+    // ---- followers: Today / 7 / 30 / 90 days / Year / All
+    if (fol && fol.days) followersCard($(".dfoll"), fol);
+    else $(".dfoll").innerHTML = `<div class="ctitle">Followers</div><div class="hint">Follower history isn't available right now - tap Refresh.</div>`;
     // ---- top posts (30 days)
     $(".dtop").innerHTML = `<div class="ctitle">Top posts · last 30 days</div>` + ((rep.top || []).length ? rep.top.map((p, i) => `<a class="rbest" href="${safeUrl(p.permalink)}" target="_blank" rel="noopener"><span class="rank">${i + 1}</span><img src="${esc(p.thumb)}" alt="" onerror="this.style.visibility='hidden'"><div style="min-width:0"><div class="hint">♥ ${n(p.likes)} · 💬 ${n(p.comments)}</div><div class="hint cap">${esc(p.caption || "(no caption)")}</div></div></a>`).join("") : `<div class="hint">No posts in the last 30 days.</div>`);
     // ---- the bot
