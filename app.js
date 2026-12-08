@@ -315,7 +315,7 @@ function setupPage(kind) {
   }
 
   function showTags(it, markers, blocks) {
-    it.info.innerHTML = (markers.length ? markers.map((m) => `<span class="tag bad">${esc(m.marker)}</span>`).join("") : `<span class="tag ok">No AI tags in metadata</span>`)
+    it.info.innerHTML = (markers.length ? markers.map((m) => `<span class="tag bad">${esc(m.marker)}</span>`).join("") : `<span class="tag ok">No AI tags in metadata</span><div class="hint">Some AI tools also hide an invisible watermark in the picture itself (for example Google Gemini’s SynthID). This app can’t see that, so Instagram may still label the photo as AI.</div>`)
       + (blocks && blocks.length ? `<div class="hint">${blocks.length} metadata block(s): ${esc(blocks.slice(0, 4).join("; "))}</div>` : "");
   }
 
@@ -422,7 +422,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "49";
+export const APP_VERSION = "50";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 // Android app (APK 2+): its screens load from the same website as the iPhone app, so it updates by itself too.

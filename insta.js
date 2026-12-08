@@ -690,9 +690,10 @@ export function setupAuto(root, menu) {
       $(".astatus").innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
           <div><b>Auto-reply is ${on ? (st.paused ? "paused today" : "ON") : "OFF"}</b>
-            <div class="hint">${on ? (st.paused ? `Back tomorrow at ${s.startHour}:${String(s.startMin || 0).padStart(2, "0")}.` : `${st.fast && st.latest ? `<b>⚡ Fast mode for your new post until ${new Date(st.latest.at + 90 * 60000).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}</b> - its comments are checked every 10 minutes and answered first, one a minute.<br>` : ""}Looks for new comments every 15 minutes and replies about every 2 minutes, 7:45 AM - 11 PM (India time). Your newest post always goes first; for 90 minutes after you post, fast mode (checks every 10 minutes, quick replies). Comments that need you get a notification 7:45 AM - 10 PM; the night ones wait until 7:45 AM. When someone answers your reply with only an emoji or a GIF, that's the end of the chat - no reply.`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
+            <div class="hint">${on ? (st.paused ? `Back tomorrow at ${s.startHour}:${String(s.startMin || 0).padStart(2, "0")}.` : `${st.fast && st.latest ? `<b>⚡ Fast mode for your new post until ${new Date(st.fastUntil || st.latest.at + 90 * 60000).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}</b> - its comments are checked every 10 minutes and answered first, one a minute.<br>` : ""}Looks for new comments every 15 minutes and replies about every 2 minutes, 7:45 AM - 11 PM (India time). Your newest post always goes first; for 90 minutes after you post, fast mode (checks every 10 minutes, quick replies). Comments that need you get a notification 7:45 AM - 10 PM; the night ones wait until 7:45 AM. When someone answers your reply with only an emoji or a GIF, that's the end of the chat - no reply.`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
           <input type="checkbox" class="ena" ${on ? "checked" : ""}>
         </div>
+        ${on && !st.paused ? `<label class="fastrow"><span>⚡ <b>Fast mode</b><span class="hint"> · ${st.fast ? "on" : "off"} - your newest post checked every 10 minutes and answered first, for 90 minutes. Turns on by itself when you post.</span></span><input type="checkbox" class="fastsw" ${st.fast ? "checked" : ""}></label>` : ""}
         <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Pace: <select class="gap"><option value="1">1 reply / min</option><option value="2">1 reply / 2 min</option><option value="3">1 reply / 3 min</option><option value="5">1 reply / 5 min</option></select></span><span>Max ${s.perRun}/hour</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span></div>
         <div class="hint">Style: learned from ${st.style.learnedFrom} of your replies${st.style.learnedAt ? ` (${when(st.style.learnedAt)})` : ""}, ${st.style.approvedRules} of your own answers. Re-learns every Monday 8:00.</div>
         ${s.ai === "suggest" ? `<div class="aitrial">🤖 <b>Gemma trial</b> · day ${Math.floor((Date.now() - (s.aiSince || Date.now())) / 864e5) + 1} · Gemma writes every reply and <b>each one waits for your ✓</b> in Needs OK. It keeps running until you say it should end.</div>` : ""}
@@ -705,6 +706,14 @@ export function setupAuto(root, menu) {
         const want = e.target.checked;
         if (want && !confirm(`Turn auto-reply ON?\n\nFrom 7:45 AM to 11 PM the app will reply to comments on your posts by itself (max ${s.perRun} per hour, ${s.perDay} per day), and hide comments that mention AI or are spam. Items in "Needs OK" still wait for you.`)) { e.target.checked = false; return; }
         try { await api("POST", `/api/auto/settings?${profiles.q()}`, { enabled: want }); } catch (x) { alert(x.message); }
+        status();
+      };
+      if ($(".fastsw")) $(".fastsw").onchange = async (e) => {        // fast mode by hand (09/12/2026)
+        const want = e.target.checked;
+        try {
+          const r = await api("POST", `/api/auto/settings?${profiles.q()}`, { fast: want });
+          if (want && !r.fast) alert("Fast mode will start once the helper has seen your newest post (in a minute or two).");
+        } catch (x) { alert(x.message); e.target.checked = !want; }
         status();
       };
       $(".check").onclick = async () => {
