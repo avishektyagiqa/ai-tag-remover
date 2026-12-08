@@ -1,6 +1,6 @@
 // Offline support: the first visit stores every file of the app on the phone; after that the app
 // opens and works with no internet at all. Bump VERSION whenever any app file changes.
-const VERSION = "aitr-v50";
+const VERSION = "aitr-v51";
 const FILES = [
   "./", "./index.html", "./app.js", "./meta.js", "./logo.js", "./video.js", "./tag.js", "./insta.js", "./replies.js", "./filters.js", "./learnfilter.js", "./rules.js", "./composer.js", "./ai-ui.js",
   "./lib/opencv.js", "./lib/mediabunny.min.mjs",
