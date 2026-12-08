@@ -652,7 +652,7 @@ async function pushOff() {
 }
 
 // ---------------------------------------------------------------- Auto-reply tab
-// The helper replies to comments by itself, hourly 8 AM - 10 PM (India time), only when switched ON here.
+// The helper replies to comments by itself, 7:45 AM - 11 PM (India time), only when switched ON here.
 // Everything it plans or did is listed here: Planned / Needs your OK / Replied / Hidden / Skipped.
 export function setupAuto(root, menu) {
   root.innerHTML = `<div class="who-slot"></div>
@@ -672,7 +672,7 @@ export function setupAuto(root, menu) {
   let tab = "review", lp = null, st = null;
   const HELP = {
     review: "Comments the bot isn't sure about. Edit the reply if you like, then ✓ to approve or ✗ to skip. Nothing here is posted without your ✓.",
-    planned: "Replies the bot will post in the next few minutes (1-2 minutes after the helper finds the comment, one at a time, 8 AM - 11 PM). ✗ cancels one; Post now sends it right away.",
+    planned: "Replies the bot will post in the next few minutes (your newest post first; 1-2 minutes after the helper finds the comment, one at a time, 7:45 AM - 11 PM; right away in fast mode after a new post). ✗ cancels one; Post now sends it right away.",
     replied: "Today's replies. The list starts fresh every night at 11:30 PM (the helper still remembers them, so nobody gets a second reply). Undo deletes a reply from Instagram.",
     hidden: "Comments hidden because they mention AI or look like spam (bots, promo / collab offers, crypto). Unhide shows them again. Cleared every night at 11:30 PM.",
     skipped: "Not replied: rude, only tagging friends, people already answered on that post, extra comments from the same person, or skipped by you. You can still reply to one with ✓. Cleared every night at 11:30 PM (they are never answered later by themselves).",
@@ -690,7 +690,7 @@ export function setupAuto(root, menu) {
       $(".astatus").innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
           <div><b>Auto-reply is ${on ? (st.paused ? "paused today" : "ON") : "OFF"}</b>
-            <div class="hint">${on ? (st.paused ? `Back tomorrow at ${s.startHour}:00.` : `Looks for new comments every 15 minutes and replies 8:00-${s.endHour + 1}:00 (India time). Comments that need you get a notification 8 AM - 10 PM; the night ones wait until 8 AM. When someone answers your reply with only an emoji or a GIF, that's the end of the chat - no reply.`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
+            <div class="hint">${on ? (st.paused ? `Back tomorrow at ${s.startHour}:${String(s.startMin || 0).padStart(2, "0")}.` : `${st.fast && st.latest ? `<b>⚡ Fast mode for your new post until ${new Date(st.latest.at + 90 * 60000).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}</b> - its comments are checked every 10 minutes and answered first, one a minute.<br>` : ""}Looks for new comments every 15 minutes and replies about every 2 minutes, 7:45 AM - 11 PM (India time). Your newest post always goes first; for 90 minutes after you post, fast mode (checks every 10 minutes, quick replies). Comments that need you get a notification 7:45 AM - 10 PM; the night ones wait until 7:45 AM. When someone answers your reply with only an emoji or a GIF, that's the end of the chat - no reply.`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
           <input type="checkbox" class="ena" ${on ? "checked" : ""}>
         </div>
         <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Pace: <select class="gap"><option value="1">1 reply / min</option><option value="2">1 reply / 2 min</option><option value="3">1 reply / 3 min</option><option value="5">1 reply / 5 min</option></select></span><span>Max ${s.perRun}/hour</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span></div>
@@ -703,7 +703,7 @@ export function setupAuto(root, menu) {
       for (const [k, v] of Object.entries(st.counts)) { const b = root.querySelector(`.segs [data-tab="${k}"] .n`); if (b) b.textContent = v ? ` ${v}` : ""; }
       $(".ena").onchange = async (e) => {
         const want = e.target.checked;
-        if (want && !confirm(`Turn auto-reply ON?\n\nFrom ${s.startHour}:00 to ${s.endHour}:00 the app will reply to comments on your posts by itself (max ${s.perRun} per hour, ${s.perDay} per day), and hide comments that mention AI or are spam. Items in "Needs OK" still wait for you.`)) { e.target.checked = false; return; }
+        if (want && !confirm(`Turn auto-reply ON?\n\nFrom 7:45 AM to 11 PM the app will reply to comments on your posts by itself (max ${s.perRun} per hour, ${s.perDay} per day), and hide comments that mention AI or are spam. Items in "Needs OK" still wait for you.`)) { e.target.checked = false; return; }
         try { await api("POST", `/api/auto/settings?${profiles.q()}`, { enabled: want }); } catch (x) { alert(x.message); }
         status();
       };
@@ -778,7 +778,7 @@ export function setupAuto(root, menu) {
           const id = el.dataset.id, op = (name, body) => api("POST", `/api/auto/items/${id}/${name}?${profiles.q()}`, body);
           const done = (msg) => { el.style.opacity = 0.45; el.querySelectorAll("button,textarea").forEach((b) => (b.disabled = true)); el.insertAdjacentHTML("beforeend", `<div class="hint">${msg}</div>`); status(); };
           const b = (sel, fn) => { const x = el.querySelector(sel); if (x) x.onclick = async () => { try { await fn(); } catch (e) { alert(e.message); } }; };
-          b(".ok", async () => { await op("approve", { reply: el.querySelector(".rtext").value }); done("Approved ✓ - will be posted in a minute or two (8 AM - 11 PM)"); });
+          b(".ok", async () => { await op("approve", { reply: el.querySelector(".rtext").value }); done("Approved ✓ - will be posted in a minute or two (7:45 AM - 11 PM)"); });
           b(".no", async () => { const r = await op(el.querySelector(".now") ? "cancel" : "skip"); done(r.fallback ? "Skipped ✓ - their next-best comment on this post was picked instead (see Planned / Needs OK)" : "Skipped ✓"); });
           b(".now", async () => { if (!confirm("Post this on Instagram now?")) return; await op("post-now"); done("Done ✓"); });
           b(".undo", async () => { if (!confirm("Delete this reply from Instagram?")) return; await op("undo"); done("Reply deleted ✓"); });
