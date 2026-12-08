@@ -1,4 +1,5 @@
 // Phone app UI: pick photos/videos, show found tags & logos, clean, save, share.
+import { aiSupported, aiUpscale } from "./aiup.js";
 import * as M from "./meta.js";
 import * as L from "./logo.js";
 import { analyzeVideo, cleanVideo, videoMetadata, makeSlideshow } from "./video.js";
@@ -238,7 +239,7 @@ function setupPage(kind) {
     : "Removes hidden AI tags and metadata. Without a logo the video is copied with no quality loss. Up to 5.";
   $(".pick").textContent = kind === "images" ? "Choose photos" : "Choose videos";
   if (kind === "images") {           // 08/12/2026: HD upscaler for photos
-    $(".upscale").innerHTML = `<option value="1">Off (original)</option><option value="ig">Instagram HD (1080 px wide)</option><option value="1.5">1.5x HD</option><option value="2">2x HD</option><option value="4">4x HD (small photos)</option>`;
+    $(".upscale").innerHTML = `<option value="1">Off (original)</option><option value="ig">Instagram HD (1080 px wide)</option><option value="1.5">1.5x HD</option><option value="2">2x HD</option><option value="4">4x HD (small photos)</option><option value="aiig">✨ AI Instagram HD (1080 px)</option><option value="ai2">✨ AI 2x (sharpest, slower)</option><option value="ai4">✨ AI 4x (small photos)</option>`;
     $(".howto").textContent = "Known logos are found automatically (red box). Drag a box over any other logo, or tap 🖌️ Erase and paint over anything you want gone - text, a person in the back, a mark. Preview shows the result before saving. Nothing marked = picture untouched, only hidden tags removed.";
   } else root.querySelectorAll(".ponly").forEach((e) => e.remove());
   $(".opts").addEventListener("change", () => root.querySelectorAll(".pview").forEach((p) => { p.closest(".card").querySelector(".prev").textContent = "👁 Preview"; p.remove(); }));
@@ -375,7 +376,7 @@ function setupPage(kind) {
 
   function readOpts() {
     const up = $(".upscale").value;
-    return { brand: $(".brand").checked, up, upscale: up === "ig" ? 1 : parseFloat(up), shape: kind === "images" ? $(".shape").value : "", skin: kind === "images" ? parseFloat($(".skin").value) : 0,
+    return { brand: $(".brand").checked, up, upscale: /ig|ai/.test(up) ? 1 : parseFloat(up), shape: kind === "images" ? $(".shape").value : "", skin: kind === "images" ? parseFloat($(".skin").value) : 0,
       filt: getFilter(kind).id !== "none" ? getFilter(kind) : null };
   }
   // photo edits in order: known logos -> erased spots -> skin -> filter -> @tag -> shape -> HD upscale
@@ -397,13 +398,22 @@ function setupPage(kind) {
     if (o.brand && it.boxes.length) for (const b of it.boxes) drawTag(ctx, b);
     let cur = null;
     if (o.shape) { cur = L.cropTo(L.fromImageData(ctx.getImageData(0, 0, c.width, c.height)), o.shape); }
-    const factor = o.up === "ig" ? ((cur || im).w < 1080 ? 1080 / (cur || im).w : 1) : o.upscale;
-    if (!preview && factor > 1.01) {
+    const wNow = (cur || im).w, ai = o.up.startsWith("ai");
+    const factor = o.up === "ig" || o.up === "aiig" ? (wNow < 1080 ? 1080 / wNow : 1) : o.up === "ai2" ? 2 : o.up === "ai4" ? 4 : o.upscale;
+    let aiDone = false;
+    if (!preview && factor > 1.01 && ai && await aiSupported()) {
+      step("AI upscaling... 0%"); await sleep(20);
+      try {
+        c = await aiUpscale(cur || L.fromImageData(ctx.getImageData(0, 0, c.width, c.height)), factor, (p) => step(`AI upscaling... ${Math.round(p * 100)}%`), L.UPSCALE_MAX);
+        cur = null; aiDone = true;
+      } catch (e) { console.warn("AI upscale failed, using HD", e); }
+    }
+    if (!preview && factor > 1.01 && !aiDone) {
       step("upscaling (HD)..."); await sleep(20);
       cur = L.upscaleHD(cur || L.fromImageData(ctx.getImageData(0, 0, c.width, c.height)), factor);
     }
     if (cur) { c = new OffscreenCanvas(cur.w, cur.h); c.getContext("2d").putImageData(L.toImageData(cur), 0, 0); }
-    c.hd = !preview && factor > 1.01;
+    c.hd = !preview && factor > 1.01 ? (aiDone ? "AI" : ai ? "HD (AI not supported on this phone)" : "HD") : "";
     return c;
   }
 
@@ -417,7 +427,7 @@ function setupPage(kind) {
         if (kind === "images") {
           status(pre + "cleaning..."); await sleep(30);
           const ext = { jpeg: "jpg", png: "png", webp: "webp" }[it.format];
-          const edited = it.boxes.length || it.strokes.length || o.skin > 0 || o.shape || filt || upscale > 1 || (o.up === "ig" && it.size[0] < 1080);
+          const edited = it.boxes.length || it.strokes.length || o.skin > 0 || o.shape || filt || upscale > 1 || /^ai[24]$/.test(o.up) || (/ig$/.test(o.up) && it.size[0] < 1080);
           if (!edited) { blob = new Blob([M.stripImage(it.bytes)]); note = "Picture untouched - identical quality"; name = `IMG_${stamp()}.${ext}`; }
           else {
             const outCanvas = await editPhoto(it, o, (w) => status(pre + w));
@@ -425,9 +435,9 @@ function setupPage(kind) {
             const enc = await outCanvas.convertToBlob({ type, quality: type === "image/webp" ? 1 : 0.98 });
             const got = enc.type || type, out = new Uint8Array(await enc.arrayBuffer());
             blob = new Blob([M.stripImage(out)], { type: got });
-            const grew = !!outCanvas.hd;
+            const grew = outCanvas.hd;
             note = [it.boxes.length ? "Logo removed" + (brand ? " + @avikaslife tag" : "") : "", it.strokes.length ? "marked spots erased" : "", o.skin > 0 ? "skin smoothed" : "", filt ? `filter ${filterLabel(filt)}` : "",
-              o.shape ? `cropped to ${o.shape}` : "", grew ? `HD upscaled to ${outCanvas.width}x${outCanvas.height}` : ""].filter(Boolean).join(", ") + " - saved at max quality";
+              o.shape ? `cropped to ${o.shape}` : "", grew ? `${outCanvas.hd} upscaled to ${outCanvas.width}x${outCanvas.height}` : ""].filter(Boolean).join(", ") + " - saved at max quality";
             name = `IMG_${stamp()}.${{ "image/png": "png", "image/webp": "webp" }[got] || "jpg"}`;
           }
         } else {
@@ -476,7 +486,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "51";
+export const APP_VERSION = "52";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 // Android app (APK 2+): its screens load from the same website as the iPhone app, so it updates by itself too.

@@ -1,8 +1,8 @@
 // Offline support: the first visit stores every file of the app on the phone; after that the app
 // opens and works with no internet at all. Bump VERSION whenever any app file changes.
-const VERSION = "aitr-v51";
+const VERSION = "aitr-v52";
 const FILES = [
-  "./", "./index.html", "./app.js", "./meta.js", "./logo.js", "./video.js", "./tag.js", "./insta.js", "./replies.js", "./filters.js", "./learnfilter.js", "./rules.js", "./composer.js", "./ai-ui.js",
+  "./", "./index.html", "./app.js", "./meta.js", "./logo.js", "./video.js", "./tag.js", "./insta.js", "./replies.js", "./filters.js", "./learnfilter.js", "./rules.js", "./composer.js", "./ai-ui.js", "./aiup.js", "./ai/esrgan-x4v3.bin", "./ai/esrgan-x4v3.json",
   "./lib/opencv.js", "./lib/mediabunny.min.mjs",
   "./assets/brand.png", "./assets/templates.json", "./manifest.webmanifest",
   "./icons/apple-touch-icon.png", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/icon-maskable-512.png",
