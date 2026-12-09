@@ -24,6 +24,15 @@ const ctext = (t, permalink, user, at) => {
     <div class="hint gifhow">In Instagram: open the comments → tap the sort button (“For you”) → <b>Most recent</b> → find <b>@${esc(user || "")}</b>${when ? `, ${when}` : ""}.</div>`;
 };
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// ⓘ: a small info icon; the long explanation opens under it on tap (closes when you tap anywhere else)
+export const info = (html) => `<details class="info"><summary aria-label="More info" title="More info">i</summary><div class="ipop">${html}</div></details>`;
+// 09/12/2026: show the last data at once, then refresh it (Instagram's message calls take 3-7 s)
+const memo = {
+  get(k, maxAge = 864e5) { try { const v = JSON.parse(localStorage.getItem("aitr.c." + k)); return v && Date.now() - v.t < maxAge ? v.d : null; } catch (e) { return null; } },
+  set(k, d) { try { localStorage.setItem("aitr.c." + k, JSON.stringify({ t: Date.now(), d })); } catch (e) { memo.trim(); } },
+  trim() { Object.keys(localStorage).filter((k) => k.startsWith("aitr.c.dmt:")).forEach((k) => localStorage.removeItem(k)); },
+};
+if (!window.__infoClose) { window.__infoClose = 1; document.addEventListener("click", (e) => document.querySelectorAll("details.info[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; })); }
 const LS = { url: "aitr.helperUrl", key: "aitr.appKey", profile: "aitr.profile", captions: "aitr.captions", used: "aitr.usedReplies" };
 const cfg = () => ({ url: (localStorage.getItem(LS.url) || "").replace(/\/+$/, ""), key: localStorage.getItem(LS.key) || "" });
 const native = () => window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
@@ -498,10 +507,10 @@ export function setupMessages(root, menu) {
     </div>
   </div>`;
   const $ = (s) => root.querySelector(s);
-  let sendOn = false, listPager = null, chatPager = null, listScroll = 0;
+  let sendOn = false, listPager = null, chatPager = null, listScroll = 0, seq = 0;   // seq: a late answer for an older screen is ignored
 
   const left = (until) => { const h = (until - Date.now()) / 36e5; return h <= 0 ? "" : h < 1 ? `${Math.round(h * 60)} min left` : `${Math.floor(h)} h left`; };
-  const draftCard = `<div class="card draft"><b>Draft mode</b><div class="hint">This app never sends messages by itself right now. Tap a suggestion, then <b>Copy & open Instagram</b> and send it there.</div></div>`;
+  const draftCard = `<div class="card draft"><b>Draft mode</b>${info("This app never sends messages by itself right now. Tap a suggestion, then <b>Copy & open Instagram</b> and send it there.")}</div>`;
 
   function list() {
     const c = profiles.current();
@@ -510,13 +519,18 @@ export function setupMessages(root, menu) {
     listPager?.stop(); chatPager?.stop(); $(".mlist").innerHTML = ""; $(".mstate").innerHTML = "";
     if (!c) return;
     $(".mview").hidden = true; $(".mlist-wrap").hidden = false;
-    const q = profiles.q(), onlyWaiting = $(".waiting").checked;
+    const q = profiles.q(), onlyWaiting = $(".waiting").checked, my = ++seq;
     let failed = false;
     listPager = pager($(".mlist"),
       async (after) => {
         try {
           const r = await api("GET", `/api/dm/threads?limit=10&${q}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
-          if (!after) { sendOn = !!r.sendEnabled; $(".mstate").innerHTML = sendOn ? "" : draftCard; }
+          if (my !== seq) return { items: [], next: null };
+          if (!after) {
+            sendOn = !!r.sendEnabled; $(".mstate").innerHTML = sendOn ? "" : draftCard;
+            $(".mlist").innerHTML = ""; memo.set("dml:" + q, r);          // fresh list replaces the saved one
+            prefetch((r.data || []).filter((t) => t.waiting).slice(0, 3), q);
+          }
           return { items: r.data || [], next: r.next };
         } catch (e) {
           if (after) throw e;
@@ -527,7 +541,27 @@ export function setupMessages(root, menu) {
       },
       (items) => {
         const show = onlyWaiting ? items.filter((t) => t.waiting) : items;
-        $(".mlist").insertAdjacentHTML("beforeend", show.map((t) => {
+        $(".mlist").insertAdjacentHTML("beforeend", rows(show));
+        $(".mlist").querySelectorAll(".thread:not([data-on])").forEach((d) => { d.dataset.on = 1; d.onclick = () => open(d.dataset.id); });
+        return show.length;
+      }, { empty: () => (failed ? "" : onlyWaiting ? "Nothing waiting - all caught up 🎉" : "No chats found."), more: "Load more chats" });
+    const saved = memo.get("dml:" + q);                                     // last list, shown while Instagram answers
+    if (saved && !$(".mlist").children.length) {
+      sendOn = !!saved.sendEnabled; $(".mstate").innerHTML = sendOn ? "" : draftCard;
+      $(".mlist").innerHTML = rows(onlyWaiting ? (saved.data || []).filter((t) => t.waiting) : saved.data || []);
+      $(".mlist").querySelectorAll(".thread").forEach((d) => { d.dataset.on = 1; d.onclick = () => open(d.dataset.id); });
+    }
+  }
+  // open the chats you'll most likely tap, in the background, so they show at once
+  async function prefetch(ts, q) {
+    for (const t of ts) {
+      const old = memo.get("dmt:" + t.id, 6e5);
+      if (old && old.updated === t.updated) continue;
+      try { const r = await api("GET", `/api/dm/thread/${t.id}?limit=10&${q}`); memo.set("dmt:" + t.id, { ...r, updated: t.updated }); } catch (e) { break; }
+    }
+  }
+  function rows(show) {
+        return show.map((t) => {
           const k = t.last ? classify(t.last.text) : "", lf = t.waiting && t.replyUntil ? left(t.replyUntil) : "";
           const badge = !t.waiting ? `<span class="mb ok">Replied</span>` : lf ? `<span class="mb wait">${lf}</span>` : `<span class="mb old">Over 24 h</span>`;
           return `<div class="plist-row thread" data-id="${esc(t.id)}">
@@ -536,10 +570,7 @@ export function setupMessages(root, menu) {
               <div class="cap" style="-webkit-line-clamp:1">${t.last ? (t.last.fromMe ? "You: " : "") + esc(t.last.text || (t.last.attachment ? "📎 attachment" : "")) : ""}</div>
               <div class="stats">${badge}${k === "spam" ? `<span class="mb bad">Looks like spam</span>` : ""}</div></div>
             <span class="chev">›</span></div>`;
-        }).join(""));
-        $(".mlist").querySelectorAll(".thread:not([data-on])").forEach((d) => { d.dataset.on = 1; d.onclick = () => open(d.dataset.id); });
-        return show.length;
-      }, { empty: () => (failed ? "" : onlyWaiting ? "Nothing waiting - all caught up 🎉" : "No chats found."), more: "Load more chats" });
+        }).join("");
   }
 
   const bubble = (m) => `<div class="bub ${m.fromMe ? "me" : ""}"><div class="selectable">${esc(m.text || (m.attachment ? "📎 attachment" : ""))}</div><span>${m.at ? timeAgo(m.at) : ""}</span></div>`;
@@ -548,12 +579,16 @@ export function setupMessages(root, menu) {
     $(".mlist-wrap").hidden = true; $(".mview").hidden = false;
     $(".bubbles").innerHTML = ""; $(".mreply").innerHTML = ""; $(".mhead").innerHTML = "";
     chatPager?.stop();
-    const q = profiles.q(), me = profiles.current().username;
+    const q = profiles.q(), me = profiles.current().username, my = ++seq;
+    const saved = memo.get("dmt:" + id);                    // shown at once; the fresh copy replaces it in a few seconds
+    if (saved) { $(".bubbles").innerHTML = (saved.messages || []).map(bubble).join(""); replyBox(saved, me); setTimeout(() => window.scrollTo(0, document.documentElement.scrollHeight), 0); }
     // newest 10 messages first (at the bottom); scroll up for older ones
     chatPager = pager($(".bubbles"),
       async (after) => {
         const r = await api("GET", `/api/dm/thread/${id}?limit=10&${q}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
-        if (!after) replyBox(r, me);
+        if (!after) memo.set("dmt:" + id, r);
+        if (my !== seq) return { items: [], next: null };
+        if (!after) { $(".bubbles").innerHTML = ""; replyBox(r, me); }
         return { items: r.messages || [], next: r.next };
       },
       (msgs, firstPage) => {
@@ -570,7 +605,7 @@ export function setupMessages(root, menu) {
     const dmStyle = localStorage.getItem(`aitr.style.dm:${me}`) ? "dm:" + me : me;
     const s = suggest({ text: lastTheirs.text, username: "" }, dmStyle);
     const warn = { spam: "Looks like spam - better not to answer.", careful: "Negative message - answer it yourself.", question: "A question - you may want to write your own answer." }[s.kind] || "";
-    const canSend = sendOn && t.canReply;
+    const canSend = sendOn && t.canReply, typed = $(".mreply .rtext") ? $(".mreply .rtext").value : "";
     $(".mreply").innerHTML = `<div class="card">
       ${t.canReply ? `<div class="hint">You can reply for ${left(t.replyUntil)} (Instagram's 24-hour rule).</div>` : `<div class="hint" style="color:var(--warn)">Their last message is over 24 h old - Instagram only lets apps reply within 24 h. You can still answer in the Instagram app.</div>`}
       ${warn ? `<div class="hint" style="color:var(--warn)">${warn}</div>` : ""}
@@ -578,7 +613,7 @@ export function setupMessages(root, menu) {
       <textarea class="inp rtext" rows="2" placeholder="Write a reply..."></textarea>
       <div class="row">${canSend ? `<button class="btn small primary send">Send</button>` : ""}<button class="btn small ${canSend ? "" : "primary"} copy">Copy & open Instagram</button></div>
       <div class="hint sent-msg"></div></div>`;
-    const box = $(".rtext");
+    const box = $(".rtext"); box.value = typed;
     root.querySelectorAll(".mreply .sug").forEach((b) => (b.onclick = () => { box.value = b.textContent; box.focus(); }));
     $(".copy").onclick = async () => {
       const txt = box.value.trim(); if (!txt) return box.focus();
@@ -597,7 +632,7 @@ export function setupMessages(root, menu) {
   $(".back").onclick = () => { chatPager?.stop(); chatPager = null; $(".mview").hidden = true; $(".mlist-wrap").hidden = false; window.scrollTo(0, listScroll); };
   $(".refresh").onclick = list;
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) list(); });
-  return { show: async () => { await profiles.load().catch(() => {}); if (!chatPager) list(); } };
+  return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); if (!chatPager) list(); } };
 }
 
 // ---------------------------------------------------------------- phone notifications
@@ -689,13 +724,16 @@ export function setupAuto(root, menu) {
       const s = st.settings, on = s.enabled;
       $(".astatus").innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
-          <div><b>Auto-reply is ${on ? (st.paused ? "paused today" : "ON") : "OFF"}</b>
-            <div class="hint">${on ? (st.paused ? `Back tomorrow at ${s.startHour}:${String(s.startMin || 0).padStart(2, "0")}.` : `${st.fast && st.latest ? `<b>⚡ Fast mode for your new post until ${new Date(st.latest.at + 90 * 60000).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}</b> - its comments are checked every 10 minutes and answered first, one a minute.<br>` : ""}Looks for new comments every 15 minutes and replies about every 2 minutes, 7:45 AM - 11 PM (India time). Your newest post always goes first; for 90 minutes after you post, fast mode (checks every 10 minutes, quick replies). Comments that need you get a notification 7:45 AM - 10 PM; the night ones wait until 7:45 AM. When someone answers your reply with only an emoji or a GIF, that's the end of the chat - no reply.`) : "Nothing is posted while it's off. Check now still fills the lists so you can look first."}</div></div>
+          <div><b>Auto-reply is ${on ? (st.paused ? "paused today" : "ON") : "OFF"}</b>${info(`<p>The bot replies to comments on your posts by itself, 7:45 AM - 11 PM (India time), only while this switch is ON. Everything it planned or did is listed below.</p>
+              <p>It looks for new comments every 15 minutes and replies about every 2 minutes. Your newest post always goes first. For 90 minutes after you post, fast mode checks every 10 minutes and replies quickly.</p>
+              <p>Comments that need you get a notification 7:45 AM - 10 PM; the night ones wait until 7:45 AM. When someone answers your reply with only an emoji or a GIF, that's the end of the chat - no reply.</p>
+              <p>While it's OFF nothing is posted. Check now still fills the lists so you can look first.</p>
+              <p>Style: learned from ${st.style.learnedFrom} of your replies${st.style.learnedAt ? ` (${when(st.style.learnedAt)})` : ""}, ${st.style.approvedRules} of your own answers. Re-learns every Monday 8:00 AM.</p>`)}
+            ${on && st.paused ? `<div class="hint">Back tomorrow at ${s.startHour}:${String(s.startMin || 0).padStart(2, "0")} AM.</div>` : on && st.fast && st.latest ? `<div class="hint"><b>⚡ Fast mode for your new post until ${new Date(st.latest.at + 90 * 60000).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}</b></div>` : ""}</div>
           <input type="checkbox" class="ena" ${on ? "checked" : ""}>
         </div>
         <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Pace: <select class="gap"><option value="1">1 reply / min</option><option value="2">1 reply / 2 min</option><option value="3">1 reply / 3 min</option><option value="5">1 reply / 5 min</option></select></span><span>Max ${s.perRun}/hour</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span></div>
-        <div class="hint">Style: learned from ${st.style.learnedFrom} of your replies${st.style.learnedAt ? ` (${when(st.style.learnedAt)})` : ""}, ${st.style.approvedRules} of your own answers. Re-learns every Monday 8:00.</div>
-        ${s.ai === "suggest" ? `<div class="aitrial">🤖 <b>Gemma trial</b> · day ${Math.floor((Date.now() - (s.aiSince || Date.now())) / 864e5) + 1} · Gemma writes every reply and <b>each one waits for your ✓</b> in Needs OK. It keeps running until you say it should end.</div>` : ""}
+        ${s.ai === "suggest" ? `<div class="aitrial">🤖 <b>Gemma trial</b> · day ${Math.floor((Date.now() - (s.aiSince || Date.now())) / 864e5) + 1} · each reply waits for your ✓${info("Gemma writes every reply and each one waits for your ✓ in Needs OK. The trial keeps running until you say it should end.")}</div>` : ""}
         ${st.lastError ? `<div class="hint" style="color:var(--bad)">Last problem: ${esc(st.lastError.message)}</div>` : ""}
         <div class="row"><button class="btn small check">Check now</button><button class="btn small train">Learn my style now</button><button class="btn small aibtn">🤖 AI replies</button>${on ? `<button class="btn small pause">${st.paused ? "Resume today" : "Pause today"}</button>` : ""}</div>
         <div class="row nrow">${localStorage.getItem("aitr.pushId") ? `<span class="hint">🔔 Notifications on</span><button class="btn small ntest">Send test</button><button class="btn small noff">Turn off</button>` : `<button class="btn small non">🔔 Turn on notifications</button>`}</div>
@@ -759,7 +797,7 @@ export function setupAuto(root, menu) {
   }
 
   function load() {
-    lp?.stop(); $(".alist").innerHTML = ""; $(".tabhelp").textContent = HELP[tab];
+    lp?.stop(); $(".alist").innerHTML = ""; $(".tabhelp").innerHTML = `About this list${info(esc(HELP[tab]))}`;
     // Replied tab: stays until you clear it (Clear all) or remove items one by one
     if (tab === "replied") {
       $(".tabhelp").insertAdjacentHTML("beforeend", ` <button class="btn small clear-all" style="margin-top:6px">Clear all</button>`);
@@ -778,8 +816,15 @@ export function setupAuto(root, menu) {
           const id = el.dataset.id, op = (name, body) => api("POST", `/api/auto/items/${id}/${name}?${profiles.q()}`, body);
           const done = (msg) => { el.style.opacity = 0.45; el.querySelectorAll("button,textarea").forEach((b) => (b.disabled = true)); el.insertAdjacentHTML("beforeend", `<div class="hint">${msg}</div>`); status(); };
           const b = (sel, fn) => { const x = el.querySelector(sel); if (x) x.onclick = async () => { try { await fn(); } catch (e) { alert(e.message); } }; };
-          b(".ok", async () => { await op("approve", { reply: el.querySelector(".rtext").value }); done("Approved ✓ - will be posted in a minute or two (7:45 AM - 11 PM)"); });
-          b(".no", async () => { const r = await op(el.querySelector(".now") ? "cancel" : "skip"); done(r.fallback ? "Skipped ✓ - their next-best comment on this post was picked instead (see Planned / Needs OK)" : "Skipped ✓"); });
+          // 09/12/2026: the card reacts at once; if the helper says no, it comes back with the reason
+          const quick = async (msg, call) => {
+            const bs = [...el.querySelectorAll("button,textarea")].filter((x) => !x.disabled);
+            el.style.opacity = 0.45; bs.forEach((x) => (x.disabled = true)); el.insertAdjacentHTML("beforeend", `<div class="hint qmsg">${msg}</div>`);
+            try { const r = await call(); status(); return r; }
+            catch (e) { el.style.opacity = ""; bs.forEach((x) => (x.disabled = false)); el.querySelector(".qmsg")?.remove(); throw e; }
+          };
+          b(".ok", () => quick("Approved ✓ - will be posted in a minute or two (7:45 AM - 11 PM)", () => op("approve", { reply: el.querySelector(".rtext").value })));
+          b(".no", async () => { const r = await quick("Skipped ✓", () => op(el.querySelector(".now") ? "cancel" : "skip")); if (r && r.fallback) el.querySelector(".qmsg").textContent = "Skipped ✓ - their next-best comment on this post was picked instead (see Planned / Needs OK)"; });
           b(".now", async () => { if (!confirm("Post this on Instagram now?")) return; await op("post-now"); done("Done ✓"); });
           b(".undo", async () => { if (!confirm("Delete this reply from Instagram?")) return; await op("undo"); done("Reply deleted ✓"); });
           b(".unhide", async () => { await op("unhide"); done("Unhidden ✓"); });
@@ -811,10 +856,18 @@ export function setupAuto(root, menu) {
           });
           el.querySelectorAll(".refresh").forEach((x) => (x.onclick = () => { x.disabled = true; x.textContent = "↻ …"; load(); status(); }));
           el.querySelectorAll(".altbtn").forEach((x) => (x.onclick = () => {         // tap a suggestion: it goes into the reply box (the old text takes its place)
+            if (en) { const old = en.value; en.value = x.textContent; x.textContent = old || x.textContent; if (mn) mn.textContent = "Suggestion added in English - tap 🌐 Translate to put it in the reply above"; return; }
             const rt2 = el.querySelector(".rtext"), at = it && it.user ? "@" + it.user + " " : "", old = rt2.value.replace(/^@[\w.]+\s*/, "");
             rt2.value = at + x.textContent; x.textContent = old;
           }));
-          b(".simple", async () => { if (it && it.ruleReply) el.querySelector(".rtext").value = it.ruleReply; });
+          b(".simple", async () => {
+            if (!(it && it.ruleReply)) return;
+            if (en) {                       // another language: the suggestion goes into the English box - tap 🌐 Translate to put it in the reply
+              en.value = String(it.ruleReply).replace(/^@[\w.]+\s*/, "");
+              if (mn) mn.textContent = "Suggestion added in English - tap 🌐 Translate to put it in the reply above";
+              en.focus(); en.scrollIntoView({ block: "center", behavior: "smooth" });
+            } else el.querySelector(".rtext").value = it.ruleReply;
+          });
         });
         return items.length;
       }, { empty: { review: "Nothing waiting for you 🎉", planned: "Nothing planned.", replied: "No replies yet.", hidden: "Nothing hidden.", skipped: "Nothing skipped." }[t], more: "Load more", auto: false });
@@ -823,7 +876,7 @@ export function setupAuto(root, menu) {
     tab = b.dataset.tab; root.querySelectorAll(".segs button").forEach((x) => x.classList.toggle("on", x === b)); load();
   }));
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) { status(); load(); } });
-  return { show: async () => { await profiles.load().catch(() => {}); await status(); load(); } };
+  return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); status(); load(); } };
 }
 
 // ---------------------------------------------------------------- Dashboard tab
@@ -997,16 +1050,15 @@ function followersCard(el, f) {
       barTitle = kind === "week" || kind === "month" ? "Gained each day" : "Gained each month";
     }
     const rows = kind === "week" || kind === "month" ? (() => { const r = []; for (let d = last; d >= a; d = dAdd(d, -1)) if (S.start[d] != null) r.push(d); return r; })() : [];
-    el.innerHTML = `<div class="ctitle">Followers</div>
+    el.innerHTML = `<div class="ctitle">Followers${info(`A day runs 12 AM–11:59 PM, a week Sunday–Saturday, a month the 1st to the last day (India time). Counting started ${dmy(S.first)}.`)}</div>
       <div class="segs fr">${KINDS.map(([k, t]) => `<button data-k="${k}" class="${k === kind ? "on" : ""}">${t}</button>`).join("")}</div>
       <div class="fnav"><button class="btn small fb" ${canBack ? "" : "disabled"} aria-label="Earlier">◀</button><b>${esc(title)}</b><button class="btn small ff" ${canFwd ? "" : "disabled"} aria-label="Later">▶</button></div>
       <div class="fsum"><b class="${g.v > 0 ? "up" : g.v < 0 ? "down" : ""}">${sgn(g.v)}</b><span>gained${g.from && g.from > a ? ` (counted from ${dmy(g.from)})` : ""}${prev.v != null ? ` · ${prevName} ${sgn(prev.v)}` : ""}</span>
         <b>${atEnd == null ? "–" : atEnd.toLocaleString()}</b><span>${cur ? "followers now" : "followers at the end"}</span></div>
-      ${line ? chartBox(lineTitle, kind === "day" ? "12 AM to 11:59 PM, a dot for every hour (India time)" + (dayGap ? `<br>${dayGap}` : "") : "At the end of each day" + (kind === "year" || kind === "all" ? " / month" : ""), line) : kind === "day" ? `<div class="hint" style="margin-top:6px">${a < dAdd(S.today, -34) ? "Hour-by-hour counts are kept for 35 days." : "The hourly graph fills in as the day goes - the helper counts on every hour."}</div>` : ""}
-      ${bars ? `<div class="fbars">${chartBox(barTitle, "Tap a bar for the number · faded = lost followers", bars)}</div>` : ""}
+      ${line ? chartBox(lineTitle, kind === "day" ? "12 AM to 11:59 PM" : "At the end of each day" + (kind === "year" || kind === "all" ? " / month" : ""), line, (kind === "day" ? "A dot for every hour, India time. " : "") + "Tap or slide on the graph to see the number." + (dayGap ? `<br><br>${dayGap}` : "")) : kind === "day" ? `<div class="hint" style="margin-top:6px">${a < dAdd(S.today, -34) ? "Hour-by-hour counts are kept for 35 days." : "The hourly graph fills in as the day goes - the helper counts on every hour."}</div>` : ""}
+      ${bars ? `<div class="fbars">${chartBox(barTitle, "", bars, "Tap a bar for the number. Faded bars below the line = followers lost.")}</div>` : ""}
       ${rows.length ? `<details class="fdays"><summary>Every day (${rows.length})</summary><table><tr><th>Date</th><th>Followers</th><th>Gained</th></tr>${rows.map((d) => `<tr data-d="${d}"><td>${WD[dow(d)]} ${dmy(d)}</td><td>${S.end(d) == null ? "–" : S.end(d).toLocaleString()}</td><td class="${S.gain(d) > 0 ? "up" : S.gain(d) < 0 ? "down" : ""}">${sgn(S.gain(d))}</td></tr>`).join("")}</table></details>` : ""}
-      <label class="flook hint">Go to a day <input type="date" min="${S.first}" max="${S.today}" value="${kind === "day" ? a : ""}"></label>
-      <div class="hint" style="margin-top:6px">A day runs 12 AM–11:59 PM, a week Sunday–Saturday (India time). Counting started ${dmy(S.first)}.</div>`;
+      <label class="flook hint">Go to a day <input type="date" min="${S.first}" max="${S.today}" value="${kind === "day" ? a : ""}"></label>`;
     el.querySelectorAll("[data-k]").forEach((x) => (x.onclick = () => { kind = x.dataset.k; localStorage.setItem("dashPeriod", kind); anchor = S.today; render(); }));
     el.querySelector(".fb").onclick = () => { anchor = prevAnchor; render(); };
     el.querySelector(".ff").onclick = () => { anchor = dAdd(b, 1); render(); };
@@ -1018,7 +1070,7 @@ function followersCard(el, f) {
   render();
 }
 
-const chartBox = (title, sub, c) => `<div class="cwrap"><div class="ctitle">${title}</div>${sub ? `<div class="hint">${sub}</div>` : ""}<div class="cplot">${c.svg}<div class="ctip" hidden></div></div></div>`;
+const chartBox = (title, sub, c, more = "") => `<div class="cwrap"><div class="ctitle">${title}${more ? info(more) : ""}</div>${sub ? `<div class="hint">${sub}</div>` : ""}<div class="cplot">${c.svg}<div class="ctip" hidden></div></div></div>`;
 
 export function setupDashboard(root, menu, go = () => {}) {
   root.innerHTML = `<div class="who-slot"></div><div class="dbody">
@@ -1033,6 +1085,7 @@ export function setupDashboard(root, menu, go = () => {}) {
   const $ = (s) => root.querySelector(s), n = (v) => (v == null ? "–" : Number(v).toLocaleString());
   const tile = (v, label, cls = "", tap = "") => `<div class="dtile ${cls}" ${tap ? `data-go="${tap}"` : ""}><b>${v}</b><span>${label}</span></div>`;
   const signed = (v) => (v == null ? "–" : (v > 0 ? "+" : "") + v);
+  let dseq = 0;
   const md = (d) => { const [, m, dd] = d.split("-"); return `${+dd} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m - 1]}`; };
 
   async function load() {
@@ -1040,17 +1093,33 @@ export function setupDashboard(root, menu, go = () => {}) {
     $(".who-slot").replaceChildren(whoLine(menu));
     $(".dbody").style.display = c ? "" : "none";
     if (!c) return;
-    const q = profiles.q();
-    $(".dtiles").innerHTML = `<p class="hint">Loading...</p>`;
-    const [rep, bt, posts, stat, dms, fol] = await Promise.all([
+    // 09/12/2026: the last numbers show at once; fresh ones replace them in 1-3 s. The message count
+    // (Instagram takes 5-7 s for it) no longer holds up the page - it fills in by itself.
+    const q = profiles.q(), my = ++dseq, key = "dash:" + q, saved = memo.get(key, 7 * 864e5), ref = $(".dref");
+    if (saved) paint(saved); else $(".dtiles").innerHTML = `<p class="hint">Loading...</p>`;
+    ref.disabled = true; ref.textContent = "Updating…";
+    const dmsP = api("GET", `/api/dm/threads?limit=25&${q}`).catch(() => null);
+    const [rep, bt, posts, stat, fol] = await Promise.all([
       api("GET", `/api/report?${q}`).catch((e) => ({ error: e.message })),
       api("GET", `/api/best-times?${q}`).catch(() => null),
       api("GET", `/api/posts?${q}`).catch(() => []),
       api("GET", `/api/status?${q}`).catch(() => null),
-      api("GET", `/api/dm/threads?limit=25&${q}`).catch(() => null),
       api("GET", `/api/followers?${q}`).catch(() => null),
     ]);
-    if (rep.error) { $(".dtiles").innerHTML = `<p class="hint">${esc(rep.error)}</p>`; return; }
+    if (my !== dseq) return;
+    ref.disabled = false; ref.textContent = "Refresh";
+    if (rep.error) { if (!saved) $(".dtiles").innerHTML = `<p class="hint">${esc(rep.error)}</p>`; else alert(`Couldn't update: ${rep.error}`); return; }
+    const d = { rep, bt, posts, stat, fol, dmsWaiting: saved ? saved.dmsWaiting : null };
+    const same = saved && JSON.stringify({ ...saved, dmsWaiting: 0 }) === JSON.stringify({ ...d, dmsWaiting: 0 });
+    if (!same) paint(d);                       // unchanged -> leave the page as it is (keeps the day you were looking at)
+    memo.set(key, d);
+    const dms = await dmsP;
+    if (my !== dseq || !dms || !dms.data) return;
+    d.dmsWaiting = dms.data.filter((t) => t.waiting).length; memo.set(key, d);
+    const t = root.querySelector(".dmw");
+    if (t) { t.querySelector("b").textContent = d.dmsWaiting; t.classList.toggle("warn", d.dmsWaiting > 0); }
+  }
+  function paint({ rep, bt, posts, stat, fol, dmsWaiting }) {
     // ---- headline tiles
     $(".dtiles").innerHTML = `<div class="dtiles small" style="grid-column:1/-1;margin:0">${[
       tile(n(rep.followers), "followers"),
@@ -1080,18 +1149,18 @@ export function setupDashboard(root, menu, go = () => {}) {
     if (bt && bt.ranked) {
       const hours = Array.from({ length: 16 }, (_, i) => i + 8), score = Object.fromEntries(bt.ranked.map((r) => [r.hour, r.score]));
       const tb = barsSvg(hours.map((h) => Math.round(score[h] || 0)), hours.map((h) => h12(h).replace(" ", "")), () => "best", 3);
-      $(".dtimes").innerHTML = chartBox("Best times to post", `India time · your best: ${bt.hours.map((h) => h12(h)).join(", ")} · from ${bt.basedOn} posts`, tb);
+      $(".dtimes").innerHTML = chartBox("Best times to post", `Your best: ${bt.hours.map((h) => h12(h)).join(", ")}`, tb, `India time, worked out from how your last ${bt.basedOn} posts did at each hour. Tap a bar for details.`);
       chartTip($(".dtimes .cwrap"), tb.pts.map((p, i) => ({ ...p, label: `${h12(hours[i])} - ${score[hours[i]] ? (bt.hours.includes(hours[i]) ? "one of your best" : "ok") : "few posts"}` })));
     } else $(".dtimes").innerHTML = `<div class="ctitle">Best times to post</div><div class="hint">Not available right now.</div>`;
     // ---- what's next
     const up = posts.filter((p) => p.status === "scheduled").sort((a, b) => a.publishAt - b.publishAt), failed = posts.filter((p) => p.status === "failed").length;
-    const waiting = dms && dms.data ? dms.data.filter((t) => t.waiting).length : null, quota = stat && stat.publishingLimit;
+    const waiting = dmsWaiting, quota = stat && stat.publishingLimit;
     $(".dnext").innerHTML = `<div class="ctitle">Coming up</div>
       ${up.slice(0, 3).map((p) => `<div class="drow"><b>${new Date(p.publishAt).toLocaleDateString("en-GB", { weekday: "short" })} ${fmtDT(p.publishAt)}</b><span class="hint">${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])} · ${esc((p.caption || "").slice(0, 40))}</span></div>`).join("") || `<div class="hint">Nothing scheduled.</div>`}
-      <div class="dtiles small" style="margin-top:8px">${tile(up.length, "scheduled", "", "schedule")}${tile(failed, "failed", failed ? "down" : "", "schedule")}${tile(waiting == null ? "–" : waiting, "DMs waiting", waiting ? "warn" : "", "messages")}${tile(quota ? `${quota.quota_usage}/${quota.config?.quota_total ?? 100}` : "–", "posts used (24 h)")}</div>`;
+      <div class="dtiles small" style="margin-top:8px">${tile(up.length, "scheduled", "", "schedule")}${tile(failed, "failed", failed ? "down" : "", "schedule")}${tile(waiting == null ? "–" : waiting, "DMs waiting", (waiting ? "warn " : "") + "dmw", "messages")}${tile(quota ? `${quota.quota_usage}/${quota.config?.quota_total ?? 100}` : "–", "posts used (24 h)")}</div>`;
     root.querySelectorAll("[data-go]").forEach((el) => (el.onclick = () => go(el.dataset.go)));
   }
   $(".dref").onclick = load;
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) load(); });
-  return { show: async () => { await profiles.load().catch(() => {}); load(); } };
+  return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); load(); } };
 }

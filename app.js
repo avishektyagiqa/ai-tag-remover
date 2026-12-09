@@ -6,7 +6,7 @@ import { analyzeVideo, cleanVideo, videoMetadata, makeSlideshow } from "./video.
 import { loadBrand, drawTag } from "./tag.js";
 import { FILTERS, applyFilter, filterById, saveMyFilter, deleteMyFilter } from "./filters.js";
 import { learnFilter, packLut } from "./learnfilter.js";
-import { setupSchedule, setupComments, setupMessages, setupAuto, setupDashboard, setupProfileMenu } from "./insta.js";
+import { setupSchedule, setupComments, setupMessages, setupAuto, setupDashboard, setupProfileMenu, info } from "./insta.js";
 
 const cleaned = [];          // cleaned files from this session -> "From cleaned results" in the Schedule tab
 const tabHooks = {};
@@ -95,7 +95,7 @@ async function openFilterSheet(kind, source, onDone) {
     <div class="fgroup">My filters <span class="hint">(copied from Instagram)</span></div><div class="fstrip mine"></div>
     <div class="fgroup">Your favourites</div><div class="fstrip fav"></div>
     <div class="fgroup">Classic</div><div class="fstrip classic"></div>
-    <p class="hint" style="margin-top:8px">Fade, Fade Warm, Fade Cool, Graphite, Gritty and Tokyo are recreations of Instagram's look (Instagram doesn't share its exact settings). Classic filters are based on CSSgram (MIT licence).</p>
+    <p class="hint" style="margin-top:8px">About these filters${info("Fade, Fade Warm, Fade Cool, Graphite, Gritty and Tokyo are recreations of Instagram's look (Instagram doesn't share its exact settings). Classic filters are based on CSSgram (MIT licence).")}</p>
   </div>`;
   document.body.appendChild(sh);
   const $ = (s) => sh.querySelector(s);
@@ -240,12 +240,12 @@ function setupPage(kind) {
   $(".pick").textContent = kind === "images" ? "Choose photos" : "Choose videos";
   if (kind === "images") {           // 08/12/2026: HD upscaler for photos
     $(".upscale").innerHTML = `<option value="1">Off (original)</option><option value="ig">Instagram HD (1080 px wide)</option><option value="1.5">1.5x HD</option><option value="2">2x HD</option><option value="4">4x HD (small photos)</option><option value="aiig">✨ AI Instagram HD (1080 px)</option><option value="ai2">✨ AI 2x (sharpest, slower)</option><option value="ai4">✨ AI 4x (small photos)</option>`;
-    $(".howto").textContent = "Known logos are found automatically (red box). Drag a box over any other logo, or tap 🖌️ Erase and paint over anything you want gone - text, a person in the back, a mark. Preview shows the result before saving. Nothing marked = picture untouched, only hidden tags removed.";
+    $(".howto").innerHTML = `How it works${info("Known logos are found automatically (red box). Drag a box over any other logo, or tap 🖌️ Erase and paint over anything you want gone - text, a person in the back, a mark. Preview shows the result before saving. Nothing marked = picture untouched, only hidden tags removed.")}`;
   } else {                           // 09/12/2026: video quality options
     root.querySelectorAll(".ponly").forEach((e) => e.remove());
     $(".upscale").closest("label").firstChild.textContent = "Quality ";
     $(".upscale").innerHTML = `<option value="1">Off (original)</option><option value="enh">✨ Enhance (sharper, same size · fast)</option><option value="hd1080">HD 1080p (medium speed)</option><option value="1.5">1.5x natural</option><option value="2">2x natural</option><option value="ai1080">✨ AI 1080p (best · slow)</option><option value="aienh">✨ AI enhance, same size (best · slow)</option>`;
-    $(".howto").insertAdjacentHTML("afterend", `<p class="hint" style="margin:-6px 2px 12px">✨ AI options rebuild detail on every frame with the phone's graphics chip - the best result, but slow: roughly a few seconds per frame (a 10-second clip can take 5-20 minutes). The time left shows while it works; keep the app open. Tip: in Instagram turn on <b>Settings → Data usage and media quality → Upload at highest quality</b>, or Instagram squeezes your HD video.</p>`);
+    $(".howto").innerHTML = `How it works${info(`<p>Known logos are found automatically (red box). Drag a box with your finger over any other logo. No box = video untouched, only hidden tags removed.</p><p>✨ AI options rebuild detail on every frame with the phone's graphics chip - the best result, but slow: roughly a few seconds per frame (a 10-second clip can take 5-20 minutes). The time left shows while it works; keep the app open.</p><p>Tip: in Instagram turn on <b>Settings → Data usage and media quality → Upload at highest quality</b>, or Instagram squeezes your HD video.</p>`)}`;
   }
   $(".opts").addEventListener("change", () => root.querySelectorAll(".pview").forEach((p) => { p.closest(".card").querySelector(".prev").textContent = "👁 Preview"; p.remove(); }));
   const input = $("input"); input.accept = kind === "images" ? "image/jpeg,image/png,image/webp" : "video/*";
@@ -495,7 +495,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "54";
+export const APP_VERSION = "55";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 // Android app (APK 2+): its screens load from the same website as the iPhone app, so it updates by itself too.

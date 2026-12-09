@@ -503,6 +503,14 @@
     main, .topbar { max-width:1320px; }
     .alist { grid-template-columns:repeat(3, minmax(0, 1fr)); }
   }
+  /* ⓘ info icon: the long explanations live behind it (tap to open, tap anywhere else to close) */
+  .card { position:relative; }
+  details.info { display:inline; position:static; }
+  details.info > summary { display:inline-flex; align-items:center; justify-content:center; width:19px; height:19px; margin-left:6px; border-radius:50%; border:1.5px solid var(--muted); color:var(--muted); font:italic 700 12px/1 Georgia,serif; cursor:pointer; list-style:none; vertical-align:-3px; user-select:none; -webkit-tap-highlight-color:transparent; }
+  details.info > summary::-webkit-details-marker { display:none; }
+  details.info[open] > summary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  details.info > .ipop { position:absolute; left:10px; right:10px; margin-top:8px; z-index:30; background:#181c2b; border:1px solid rgba(255,255,255,.16); border-radius:12px; padding:11px 13px; font-size:13px; line-height:1.5; font-weight:400; color:var(--text); box-shadow:0 10px 32px rgba(0,0,0,.5); text-align:left; letter-spacing:0; white-space:normal; }
+  details.info > .ipop p { margin:0 0 6px; } details.info > .ipop p:last-child { margin:0; }
 </style>
 </head>
 <body>
@@ -527,7 +535,6 @@
   <section class="page" id="page-schedule"></section>
   <section class="page" id="page-comments">
     <div class="block-title auto-title" id="auto-reply"><span class="bt-ic">🤖</span> Auto-reply</div>
-    <div class="hint auto-sub">The bot replies to comments by itself, every hour 8 AM - 10 PM. Everything it planned or did is listed here.</div>
     <div id="auto-part"></div>
     <div class="block-sep auto-sep"></div>
     <div class="block-title"><span class="bt-ic">💬</span> Comments</div>
