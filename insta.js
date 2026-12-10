@@ -295,7 +295,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
   }
   $(".refresh").onclick = list;
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) list(); });
-  return { show: async () => { await profiles.load().catch(() => {}); list(); } };
+  return { show: async () => { await profiles.load().catch(() => {}); list(); }, refresh: () => list() };
 }
 
 
@@ -485,7 +485,7 @@ export function setupComments(root, menu) {
   $(".back").onclick = () => { cPager?.stop(); cPager = null; current = null; showFeed(true); window.scrollTo(0, feedScroll); };
   $(".refresh").onclick = feed;
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) feed(); });
-  return { show: async () => { await profiles.load().catch(() => {}); if (!posts.length || !current) feed(); } };
+  return { show: async () => { await profiles.load().catch(() => {}); if (!posts.length || !current) feed(); }, refresh: () => (current ? open(current) : feed()) };
 }
 
 // ---------------------------------------------------------------- Messages tab (DMs)
@@ -507,7 +507,7 @@ export function setupMessages(root, menu) {
     </div>
   </div>`;
   const $ = (s) => root.querySelector(s);
-  let sendOn = false, listPager = null, chatPager = null, listScroll = 0, seq = 0;   // seq: a late answer for an older screen is ignored
+  let sendOn = false, listPager = null, chatPager = null, listScroll = 0, seq = 0, openId = null;   // seq: a late answer for an older screen is ignored
 
   const left = (until) => { const h = (until - Date.now()) / 36e5; return h <= 0 ? "" : h < 1 ? `${Math.round(h * 60)} min left` : `${Math.floor(h)} h left`; };
   const draftCard = `<div class="card draft"><b>Draft mode</b>${info("This app never sends messages by itself right now. Tap a suggestion, then <b>Copy & open Instagram</b> and send it there.")}</div>`;
@@ -575,6 +575,7 @@ export function setupMessages(root, menu) {
 
   const bubble = (m) => `<div class="bub ${m.fromMe ? "me" : ""}"><div class="selectable">${esc(m.text || (m.attachment ? "📎 attachment" : ""))}</div><span>${m.at ? timeAgo(m.at) : ""}</span></div>`;
   function open(id) {
+    openId = id;
     listScroll = window.scrollY;
     $(".mlist-wrap").hidden = true; $(".mview").hidden = false;
     $(".bubbles").innerHTML = ""; $(".mreply").innerHTML = ""; $(".mhead").innerHTML = "";
@@ -632,7 +633,8 @@ export function setupMessages(root, menu) {
   $(".back").onclick = () => { chatPager?.stop(); chatPager = null; $(".mview").hidden = true; $(".mlist-wrap").hidden = false; window.scrollTo(0, listScroll); };
   $(".refresh").onclick = list;
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) list(); });
-  return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); if (!chatPager) list(); } };
+  return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); if (!chatPager) list(); },
+    refresh: () => (openId && !$(".mview").hidden ? open(openId) : list()) };
 }
 
 // ---------------------------------------------------------------- phone notifications
@@ -912,7 +914,7 @@ export function setupAuto(root, menu) {
     tab = b.dataset.tab; root.querySelectorAll(".segs button").forEach((x) => x.classList.toggle("on", x === b)); load();
   }));
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) { status(); load(); } });
-  return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); status(); load(); } };
+  return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); status(); load(); }, refresh: () => Promise.all([status(), load()]) };
 }
 
 // ---------------------------------------------------------------- Dashboard tab
@@ -1198,5 +1200,5 @@ export function setupDashboard(root, menu, go = () => {}) {
   }
   $(".dref").onclick = load;
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) load(); });
-  return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); load(); } };
+  return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); load(); }, refresh: () => load() };
 }

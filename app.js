@@ -69,6 +69,34 @@ document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
   if (tabHooks[b.dataset.page]) tabHooks[b.dataset.page]();
 }));
 
+// ---------------------------------------------------------------- pull to refresh
+function pullToRefresh(byPage) {
+  const ptr = document.createElement("div"); ptr.className = "ptr"; ptr.innerHTML = `<span>↓</span>`; document.body.appendChild(ptr);
+  const page = () => (document.querySelector(".tabs button.active") || {}).dataset?.page;
+  let y0 = null, d = 0, busy = false;
+  const hide = () => { ptr.className = "ptr"; ptr.style.transform = ""; ptr.style.opacity = ""; ptr.firstChild.textContent = "↓"; };
+  addEventListener("touchstart", (e) => {
+    y0 = null;
+    if (busy || window.scrollY > 2 || e.touches.length !== 1 || !byPage[page()] || document.body.classList.contains("cmp-open")) return;
+    if (e.target.closest("textarea, input, select, .swipe, .cmp-body, .sheet, .modal, dialog")) return;
+    y0 = e.touches[0].clientY; d = 0;
+  }, { passive: true });
+  addEventListener("touchmove", (e) => {
+    if (y0 == null) return;
+    d = Math.min((e.touches[0].clientY - y0) * 0.5, 90);
+    if (d <= 0 || window.scrollY > 2) { hide(); return; }
+    ptr.style.transform = `translate(-50%, ${d}px) rotate(${d * 3}deg)`; ptr.style.opacity = Math.min(1, d / 50);
+    ptr.classList.toggle("ready", d >= 55); ptr.firstChild.textContent = d >= 55 ? "↻" : "↓";
+  }, { passive: true });
+  addEventListener("touchend", async () => {
+    if (y0 == null) return; y0 = null;
+    if (!ptr.classList.contains("ready")) { hide(); return; }
+    busy = true; ptr.className = "ptr ready spin"; ptr.style.transform = "translate(-50%, 56px)"; ptr.style.opacity = 1;
+    if (navigator.vibrate) navigator.vibrate(10);
+    try { await Promise.all([Promise.resolve(byPage[page()]()).catch(() => {}), sleep(700)]); } finally { hide(); busy = false; }
+  });
+}
+
 // ---------------------------------------------------------------- filter picker (before / after)
 // One filter for the whole batch (saved on the phone). Preview = the first photo/video you added.
 const FKEY = (kind) => `aitr.filter.${kind}`;
@@ -495,7 +523,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "60";
+export const APP_VERSION = "61";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 // Android app (APK 2+): its screens load from the same website as the iPhone app, so it updates by itself too.
@@ -553,6 +581,8 @@ ready().then(() => {
   tabHooks.dash = dash.show;
   // Comments tab: your comments first, the auto-reply section below
   tabHooks.schedule = sch.show; tabHooks.comments = () => { com.show(); auto.show(); }; tabHooks.messages = msg.show;
+  // 11/12/2026: pull down at the top of a screen to refresh it (iPhone app and Android app - both load this page)
+  pullToRefresh({ schedule: sch.refresh, comments: () => Promise.all([com.refresh(), auto.refresh()]), messages: msg.refresh, dash: dash.refresh });
   // opened from a notification: go straight to that tab
   const wantTab = new URLSearchParams(location.search).get("tab");
   if (wantTab) {
