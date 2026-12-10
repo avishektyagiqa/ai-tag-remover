@@ -796,6 +796,26 @@ export function setupAuto(root, menu) {
     return `<div class="card aitem" data-id="${i.id}">${head}${body}</div>`;
   }
 
+  // a card shrinks and flies to its tab button; the list closes the gap; the tab's number goes up with a little bump
+  const count = (tab, by) => { const n = root.querySelector(`.segs [data-tab="${tab}"] .n`); if (!n) return; const v = Math.max(0, (parseInt(n.textContent, 10) || 0) + by); n.textContent = v ? ` ${v}` : ""; };
+  function flyTo(el, dest) {
+    const btn = root.querySelector(`.segs [data-tab="${dest}"]`), a = el.getBoundingClientRect(), t = btn ? btn.getBoundingClientRect() : { left: a.left, top: -80, width: 0, height: 0 };
+    const dx = t.left + t.width / 2 - (a.left + a.width / 2), dy = t.top + t.height / 2 - (a.top + a.height / 2);
+    el.style.pointerEvents = "none"; count(tab, -1);
+    const done = (a, ms) => Promise.race([a.finished, new Promise((r) => setTimeout(r, ms))]);   // never waits on a paused animation (app in the background)
+    const fly = done(el.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${dx}px, ${dy}px) scale(.12)`, opacity: 0.15 }], { duration: 480, easing: "cubic-bezier(.55,0,.75,.35)", fill: "forwards" }), 650);
+    return fly.then(() => {
+      count(dest, 1); if (btn) { btn.classList.remove("bump"); void btn.offsetWidth; btn.classList.add("bump"); }
+      const h = el.offsetHeight; el.style.overflow = "hidden";
+      return done(el.animate([{ height: h + "px", marginBottom: getComputedStyle(el).marginBottom }, { height: "0px", marginBottom: "0px", paddingTop: "0px", paddingBottom: "0px" }], { duration: 220, easing: "ease-out", fill: "forwards" }), 400);
+    }).catch(() => {});
+  }
+  function land(el, dest) {                     // the helper said no: the card comes back
+    count(dest, -1); count(tab, 1);
+    el.getAnimations().forEach((x) => x.cancel()); el.style.overflow = ""; el.style.pointerEvents = "";
+    el.animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 250 });
+  }
+
   function load() {
     lp?.stop(); $(".alist").innerHTML = ""; $(".tabhelp").innerHTML = `About this list${info(esc(HELP[tab]))}`;
     // Replied tab: stays until you clear it (Clear all) or remove items one by one
@@ -816,15 +836,15 @@ export function setupAuto(root, menu) {
           const id = el.dataset.id, op = (name, body) => api("POST", `/api/auto/items/${id}/${name}?${profiles.q()}`, body);
           const done = (msg) => { el.style.opacity = 0.45; el.querySelectorAll("button,textarea").forEach((b) => (b.disabled = true)); el.insertAdjacentHTML("beforeend", `<div class="hint">${msg}</div>`); status(); };
           const b = (sel, fn) => { const x = el.querySelector(sel); if (x) x.onclick = async () => { try { await fn(); } catch (e) { alert(e.message); } }; };
-          // 09/12/2026: the card reacts at once; if the helper says no, it comes back with the reason
-          const quick = async (msg, call) => {
-            const bs = [...el.querySelectorAll("button,textarea")].filter((x) => !x.disabled);
-            el.style.opacity = 0.45; bs.forEach((x) => (x.disabled = true)); el.insertAdjacentHTML("beforeend", `<div class="hint qmsg">${msg}</div>`);
-            try { const r = await call(); status(); return r; }
-            catch (e) { el.style.opacity = ""; bs.forEach((x) => (x.disabled = false)); el.querySelector(".qmsg")?.remove(); throw e; }
+          // 10/12/2026: ✓ / ✗ - the card flies into the Planned / Skipped tab at once and the counts move with it.
+          // If the helper says no, it comes back in its place with the reason.
+          const quick = async (dest, call) => {
+            const gone = flyTo(el, dest);
+            try { const r = await call(); await gone; el.remove(); status(); if (!root.querySelector(".aitem")) load(); return r; }
+            catch (e) { await gone; land(el, dest); throw e; }
           };
-          b(".ok", () => quick("Approved ✓ - will be posted in a minute or two (7:45 AM - 11 PM)", () => op("approve", { reply: el.querySelector(".rtext").value })));
-          b(".no", async () => { const r = await quick("Skipped ✓", () => op(el.querySelector(".now") ? "cancel" : "skip")); if (r && r.fallback) el.querySelector(".qmsg").textContent = "Skipped ✓ - their next-best comment on this post was picked instead (see Planned / Needs OK)"; });
+          b(".ok", () => quick("planned", () => op("approve", { reply: el.querySelector(".rtext").value })));
+          b(".no", async () => { const r = await quick("skipped", () => op(el.querySelector(".now") ? "cancel" : "skip")); if (r && r.fallback) setTimeout(() => { alert("Skipped ✓ - their next-best comment on this post was picked instead (see Planned / Needs OK)"); load(); }, 50); });
           b(".now", async () => { if (!confirm("Post this on Instagram now?")) return; await op("post-now"); done("Done ✓"); });
           b(".undo", async () => { if (!confirm("Delete this reply from Instagram?")) return; await op("undo"); done("Reply deleted ✓"); });
           b(".unhide", async () => { await op("unhide"); done("Unhidden ✓"); });
