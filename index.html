@@ -514,6 +514,12 @@
   /* 10/12/2026: a tab button bumps when an approved / skipped card lands in it */
   .segs button.bump { animation: tabbump .55s ease; }
   @keyframes tabbump { 0% { transform:scale(1); } 35% { transform:scale(1.18); box-shadow:0 0 0 3px var(--accent); } 100% { transform:scale(1); } }
+  .aisrc{display:flex;align-items:center;gap:8px;margin:8px 0 2px;flex-wrap:wrap;font-size:13px}
+  .srcsw{display:inline-flex;border:1px solid var(--line,#333);border-radius:999px;overflow:hidden}
+  .srcsw button{background:transparent;color:inherit;border:0;padding:5px 12px;font:inherit;font-weight:600;cursor:pointer}
+  .srcsw button+button{border-left:1px solid var(--line,#333)}
+  .srcsw button.on{background:var(--accent,#7c5cff);color:#fff}
+  .srcnow{margin-bottom:4px}
 </style>
 </head>
 <body>
