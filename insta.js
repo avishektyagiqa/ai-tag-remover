@@ -776,12 +776,12 @@ export function setupAuto(root, menu) {
     const open = i.permalink ? `<a class="btn small" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener">Post</a>` : "";
     let body = "";
     if (i.action === "review" || ((i.action === "skipped" || i.action === "rejected") && tab === "skipped")) {
-      body = `${i.langPending && !(st && st.aiOut) ? `<div class="hint aiwait">🌐 Checking the language… <button class="btn small refresh">↻ Refresh</button></div>` : (i.aiPending || i.langPending) && st && st.aiOut ? `<div class="hint aiwait" style="color:var(--warn)">🤖 Gemma's free AI for today is used up - she writes this one after 5:30 AM${i.langPending ? " (the translation too)" : ""}. You can reply yourself now.</div>` : i.aiPending ? `<div class="hint aiwait">🤖 Gemma is writing a reply${i.langName ? ` in ${esc(i.langName)}` : ""}… <button class="btn small refresh">↻ Refresh</button></div>` : i.aiErr && !i.ai ? `<div class="hint" style="color:var(--warn)">🤖 Gemma couldn't write this one (${esc(i.aiErr.slice(0, 90))}) - tap 🤖 Another idea to try again.</div>` : ""}${i.langName ? `<div class="trh lbl">💬 Reply in ${esc(i.langName)} - this is what gets posted</div>` : ""}<textarea class="inp rtext" rows="2">${esc(i.reply || "")}</textarea>
+      body = `${i.langPending && !(st && st.aiOut) ? `<div class="hint aiwait">🌐 Checking the language… <button class="btn small refresh">↻ Refresh</button></div>` : (i.aiPending || i.langPending) && st && st.aiOut ? `<div class="hint aiwait" style="color:var(--warn)">🤖 Gemma's free AI for today is used up - she writes this one after 5:30 AM. The helper's reply is in the box below - edit it or ✓.</div>` : i.aiPending ? `<div class="hint aiwait">🤖 Gemma is writing a reply${i.langName ? ` in ${esc(i.langName)}` : ""}… <button class="btn small refresh">↻ Refresh</button></div>` : i.aiErr && !i.ai ? `<div class="hint" style="color:var(--warn)">🤖 Gemma couldn't write this one (${esc(i.aiErr.slice(0, 90))}) - tap 🤖 Another idea to try again.</div>` : ""}${i.langName ? `<div class="trh lbl">💬 Reply in ${esc(i.langName)} - this is what gets posted</div>` : ""}<textarea class="inp rtext" rows="2">${esc(i.reply || "")}</textarea>
         ${i.langName && i.action === "review" ? `<div class="trbox enbox"><div class="trh">✏️ The same reply in English - change it here, then tap Translate</div>
           <textarea class="inp entext" rows="2" placeholder="Write your reply in English…">${esc(i.means && !i.aiPending ? String(i.means).replace(/^@[\w.]+\s*/, "") : "")}</textarea>
           <div class="row"><button class="btn small trans">🌐 Translate to ${esc(i.langName)}</button></div><div class="hint means"></div></div>` : ""}
-        ${i.action === "review" ? `<div class="row"><button class="btn small aiagain">🤖 Another idea</button>${i.ruleReply && i.ruleReply !== i.reply ? `<button class="btn small simple">Simple: ${esc(String(i.ruleReply).replace(/^@[\w.]+\s*/, "").slice(0, 24))}</button>` : ""}</div>
-        ${!i.aiPending && !i.aiAsk && !i.langName && i.ai ? `<div class="alts">${(i.alts || []).length ? `<div class="trh">💡 Or tap one of these:</div>${i.alts.map((a) => `<button class="altbtn">${esc(String(a).replace(/^@[\w.]+\s*/, ""))}</button>`).join("")}` : i.altsPending ? `<div class="hint aiwait">💡 Gemma is writing 2 more ideas… <button class="btn small refresh">↻ Refresh</button></div>` : ""}</div>` : ""}` : ""}
+        ${i.action === "review" ? `<div class="row"><button class="btn small aiagain">🤖 Another idea</button>${!i.langName ? `<button class="btn small fixlang" title="Not English or Hindi? Gemma checks the language and replies in it">🌐 Other language?</button>` : ""}${i.ruleReply && i.ruleReply !== i.reply ? `<button class="btn small simple">Simple: ${esc(String(i.ruleReply).replace(/^@[\w.]+\s*/, "").slice(0, 24))}</button>` : ""}</div>
+        ${!i.aiPending && !i.aiAsk && !i.langName && i.ai ? `<div class="alts">${(i.alts || []).length ? `<div class="trh">💡 Or tap one of these:</div>${i.alts.map((a) => `<button class="altbtn">${esc(String(a).replace(/^@[\w.]+\s*/, ""))}</button>`).join("")}` : i.altsPending ? `<div class="hint aiwait">💡 Gemma is writing 1 more idea… <button class="btn small refresh">↻ Refresh</button></div>` : ""}</div>` : ""}` : ""}
         <div class="row"><button class="btn small primary ok">✓ Approve</button>${i.action === "review" ? `<button class="btn small no">✗ Skip</button>` : ""}${open}</div>`;
     } else if (i.action === "planned" || i.action === "hide-planned") {
       body = i.action === "hide-planned" ? `<div class="reply-line">🙈 Will be hidden (mentions AI)</div>` : `<div class="reply-line">↳ ${esc(i.reply)}</div>`;
@@ -859,6 +859,14 @@ export function setupAuto(root, menu) {
               if (!d.ask && d.means && el.querySelector(".entext")) { el.querySelector(".entext").value = d.means.replace(/^@[\w.]+\s*/, ""); el.querySelector(".means").textContent = ""; }
               if (d.ask) alert(`Gemma thinks you should answer this one yourself: ${d.reason}`);
             } finally { btn.disabled = false; btn.textContent = "🤖 Another idea"; }
+          });
+          b(".fixlang", async () => {                                // 11/12/2026: language is checked only when you tap this
+            const btn = el.querySelector(".fixlang"); btn.disabled = true; btn.textContent = "🌐 checking…";
+            try {
+              const r = await op("lang", {});
+              if (!r.foreign) { alert("Gemma reads this as English / Hindi - the reply stays as it is."); btn.remove(); return; }
+              load(); status();
+            } catch (e) { alert(e.message); btn.disabled = false; btn.textContent = "🌐 Other language?"; }
           });
           // other languages: change the English box -> 🌐 Translate writes it in their language above, and checks it back (nothing is posted)
           const mn = el.querySelector(".means"), rt = el.querySelector(".rtext"), en = el.querySelector(".entext");
