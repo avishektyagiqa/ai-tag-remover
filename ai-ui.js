@@ -3,6 +3,7 @@
 
 export function openAiPage(D) {
   const { api, profiles, esc } = D;
+  const info = (html) => `<details class="info"><summary aria-label="More info" title="More info">i</summary><div class="ipop">${html}</div></details>`;
   const el = document.createElement("div"); el.className = "composer aipage";
   el.innerHTML = `<div class="cmp-top"><button class="cmp-back" aria-label="Close">✕</button><b class="cmp-title">🤖 AI replies</b><span style="width:64px"></span></div>
     <div class="cmp-tabs ai-tabs" style="padding:0 14px">${[["test", "Compare models"], ["voice", "Personality"], ["ex", "Example replies"], ["where", "Where it runs"]].map(([k, v]) => `<button data-t="${k}">${v}</button>`).join("")}</div>
@@ -97,11 +98,14 @@ export function openAiPage(D) {
     // where it runs (swappable)
     body.innerHTML = `<div class="hint cmp-msg">Cloudflare's free AI runs next to your helper - nothing to keep switched on. Later you can move the AI to your own server (your laptop or an Oracle free server running Ollama) without changing anything else.</div>
       <div class="hint">${usage()}</div>
+      <div class="card"><label class="cmp-toggle"><span><b>💻 Use my laptop when the free AI runs out</b><br><small class="hint">${S.laptopOnline ? "🟢 Laptop AI is on and ready" : S.url ? "⚪ Laptop AI is off - double-click “Start laptop AI” on the laptop" : "Not set up on the laptop yet"}${S.laptopAt ? ` · last started ${new Date(S.laptopAt).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true })}` : ""}</small></span><input type="checkbox" class="lapon"${S.laptop ? " checked" : ""}></label>
+        ${info("Cloudflare gives Gemma a free amount each day (it comes back at 5:30 AM). When it runs out and this is on, Gemma writes the replies from your laptop instead - free, as many as you like. The laptop must be on with the “Start laptop AI” window open. If both are off, the helper's own reply stays in the box for you to approve or edit.")}</div>
       <label class="cmp-toggle"><span><b>Cloudflare AI</b> (free, recommended)</span><input type="radio" name="prov" value="cloudflare"${S.provider === "cloudflare" ? " checked" : ""}></label>
       <div class="cmp-chips models">${Object.entries(S.models).map(([k, v]) => `<button data-m="${k}" class="${S.model === k ? "on" : ""}">${esc(v)}</button>`).join("")}</div>
       <label class="cmp-toggle"><span><b>My own AI server</b><br><small class="hint">Ollama on your laptop / Oracle - needs an https address</small></span><input type="radio" name="prov" value="ollama"${S.provider === "ollama" ? " checked" : ""}></label>
       <input class="inp surl" placeholder="https://..." value="${esc(S.url || "")}"><input class="inp smodel" placeholder="Model name, e.g. qwen3:8b" value="${esc(S.ollamaModel || "")}">
       <button class="btn primary wsave">Save</button>`;
+    body.querySelector(".lapon").onchange = async (e) => { try { await api("POST", "/api/ai/settings", { laptop: e.target.checked }); await load(); st(e.target.checked ? "Laptop AI switched on ✓" : "Laptop AI switched off ✓"); } catch (x) { st("Error: " + x.message); } };
     body.querySelectorAll(".models button").forEach((b) => (b.onclick = () => { S.model = b.dataset.m; draw(); }));
     body.querySelector(".wsave").onclick = async () => {
       try { await api("POST", "/api/ai/settings", { provider: body.querySelector('input[name=prov]:checked').value, model: S.model, url: body.querySelector(".surl").value.trim(), ollamaModel: body.querySelector(".smodel").value.trim() }); await load(); st("Saved ✓"); }
