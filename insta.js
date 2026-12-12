@@ -820,6 +820,22 @@ export function setupAuto(root, menu) {
       return done(el.animate([{ height: h + "px", marginBottom: getComputedStyle(el).marginBottom }, { height: "0px", marginBottom: "0px", paddingTop: "0px", paddingBottom: "0px" }], { duration: 220, easing: "ease-out", fill: "forwards" }), 400);
     }).catch(() => {});
   }
+  // 12/12/2026: more motion - a removed card slides away; a card that changes in place gives a little pop
+  const still = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function slideOut(el) {
+    if (still()) return Promise.resolve();
+    const done = (a, ms) => Promise.race([a.finished, new Promise((r) => setTimeout(r, ms))]);
+    el.style.pointerEvents = "none";
+    return done(el.animate([{ transform: "none", opacity: 1 }, { transform: "translateX(-105%)", opacity: 0 }], { duration: 300, easing: "ease-in", fill: "forwards" }), 450).then(() => {
+      const h = el.offsetHeight; el.style.overflow = "hidden";
+      return done(el.animate([{ height: h + "px", marginBottom: getComputedStyle(el).marginBottom }, { height: "0px", marginBottom: "0px", paddingTop: "0px", paddingBottom: "0px" }], { duration: 200, easing: "ease-out", fill: "forwards" }), 350);
+    }).catch(() => {});
+  }
+  function pop(el) { if (!still()) el.animate([{ transform: "scale(1)" }, { transform: "scale(.97)" }, { transform: "scale(1.01)" }, { transform: "scale(1)" }], { duration: 380, easing: "ease-out" }); }
+  function appear(els) {                         // new cards fade up into the list, one after another
+    if (still()) return;
+    [...els].forEach((el, k) => el.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 260, delay: Math.min(k, 8) * 45, easing: "ease-out", fill: "backwards" }));
+  }
   function land(el, dest) {                     // the helper said no: the card comes back
     count(dest, -1); count(tab, 1);
     el.getAnimations().forEach((x) => x.cancel()); el.style.overflow = ""; el.style.pointerEvents = "";
@@ -841,10 +857,11 @@ export function setupAuto(root, menu) {
       async (after) => { const r = await api("GET", `/api/auto/items?tab=${t}&limit=10&${q}${after ? `&after=${after}` : ""}`); return { items: r.data || [], next: r.next }; },
       (items) => {
         $(".alist").insertAdjacentHTML("beforeend", items.map(card).join(""));
+        appear($(".alist").querySelectorAll(".aitem:not([data-on])"));
         $(".alist").querySelectorAll(".aitem:not([data-on])").forEach((el) => {
           el.dataset.on = 1;
           const id = el.dataset.id, op = (name, body) => api("POST", `/api/auto/items/${id}/${name}?${profiles.q()}`, body);
-          const done = (msg) => { el.style.opacity = 0.45; el.querySelectorAll("button,textarea").forEach((b) => (b.disabled = true)); el.insertAdjacentHTML("beforeend", `<div class="hint">${msg}</div>`); status(); };
+          const done = (msg) => { pop(el); el.style.transition = "opacity .3s"; el.style.opacity = 0.45; el.querySelectorAll("button,textarea").forEach((b) => (b.disabled = true)); el.insertAdjacentHTML("beforeend", `<div class="hint">${msg}</div>`); status(); };
           const b = (sel, fn) => { const x = el.querySelector(sel); if (x) x.onclick = async () => { try { await fn(); } catch (e) { alert(e.message); } }; };
           // 10/12/2026: ✓ / ✗ - the card flies into the Planned / Skipped tab at once and the counts move with it.
           // If the helper says no, it comes back in its place with the reason.
@@ -855,10 +872,11 @@ export function setupAuto(root, menu) {
           };
           b(".ok", () => quick("planned", () => op("approve", { reply: el.querySelector(".rtext").value })));
           b(".no", async () => { const r = await quick("skipped", () => op(el.querySelector(".now") ? "cancel" : "skip")); if (r && r.fallback) setTimeout(() => { alert("Skipped ✓ - their next-best comment on this post was picked instead (see Planned / Needs OK)"); load(); }, 50); });
-          b(".now", async () => { if (!confirm("Post this on Instagram now?")) return; await op("post-now"); done("Done ✓"); });
+          // 12/12/2026: Planned -> Post now / Hide now: the card flies into the Replied / Hidden tab
+          b(".now", async () => { const hide = /hide/i.test(el.querySelector(".now").textContent); if (!confirm(hide ? "Hide this comment on Instagram now?" : "Post this on Instagram now?")) return; await quick(hide ? "hidden" : "replied", () => op("post-now")); });
           b(".undo", async () => { if (!confirm("Delete this reply from Instagram?")) return; await op("undo"); done("Reply deleted ✓"); });
           b(".unhide", async () => { await op("unhide"); done("Unhidden ✓"); });
-          b(".rm-btn", async () => { await op("remove"); el.remove(); status(); });           // list only, the reply stays on Instagram
+          b(".rm-btn", async () => { await op("remove"); await slideOut(el); el.remove(); status(); if (!root.querySelector(".aitem")) load(); });           // list only, the reply stays on Instagram
           const it = items.find((x) => String(x.id) === String(id));
           b(".aiagain", async () => {                                 // a fresh Gemma idea (nothing is posted)
             const btn = el.querySelector(".aiagain"); btn.disabled = true; btn.textContent = "🤖 thinking…";
