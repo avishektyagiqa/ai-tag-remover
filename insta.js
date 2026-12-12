@@ -1130,7 +1130,7 @@ const chartBox = (title, sub, c, more = "") => `<div class="cwrap"><div class="c
 
 export function setupDashboard(root, menu, go = () => {}) {
   root.innerHTML = `<div class="who-slot"></div><div class="dbody">
-    <div class="row" style="justify-content:space-between;margin-top:0"><b class="dtitle">This week</b><button class="btn small dref">Refresh</button></div>
+    <div class="row" style="justify-content:space-between;margin-top:0"><b class="dtitle">Overview</b><button class="btn small dref">Refresh</button></div>
     <div class="dtiles"></div>
     <div class="card dfoll"></div>
     <div class="card dtop"></div>
@@ -1186,10 +1186,12 @@ export function setupDashboard(root, menu, go = () => {}) {
         return [tile(signed(d), "gained today", cls(d)), tile(signed(w), "gained this week", cls(w)), tile(signed(m), "gained this month", cls(m))];
       })(),
     ].join("")}</div>` + [
-      tile(rep.posts, "posts"), tile(n(rep.likes), "likes"), tile(n(rep.comments), "comments"),
+      `<div class="hint" style="grid-column:1/-1;margin:2px 2px 0">Followers come from Instagram's data for apps - it can be a few behind the Instagram app.</div>`,
+      `<div class="ctitle" style="grid-column:1/-1;margin:8px 2px 0">Your posts · last 7 days</div>`,
+      tile(rep.posts, "posts"), tile(n(rep.likes), "likes"), tile(n(rep.comments), "comments from others"),
       tile(n(rep.avgLikes), "likes per post"), tile(rep.engagement == null ? "–" : rep.engagement + "%", "engagement"),
       tile(rep.needsOk, "need your OK", rep.needsOk ? "warn" : "", "comments"),
-    ].join("");
+    ].join("") + (rep.commentsCounted != null && rep.commentsCounted < rep.posts ? `<div class="hint" style="grid-column:1/-1;margin:2px">Your own replies are still being counted for ${rep.posts - rep.commentsCounted} post${rep.posts - rep.commentsCounted === 1 ? "" : "s"} - comments may be a little high until the next check.</div>` : "");
     // ---- followers: Today / 7 / 30 / 90 days / Year / All
     if (fol && fol.days) followersCard($(".dfoll"), fol);
     else $(".dfoll").innerHTML = `<div class="ctitle">Followers</div><div class="hint">Follower history isn't available right now - tap Refresh.</div>`;
@@ -1198,7 +1200,7 @@ export function setupDashboard(root, menu, go = () => {}) {
     // ---- the bot
     const daily = rep.daily || [], bars = barsSvg(daily.map((d) => d.replies), daily.map((d) => md(d.date).split(" ")[0]), (v) => `${v} repl${v === 1 ? "y" : "ies"}`);
     $(".dbot").innerHTML = `<div class="ctitle">Auto-reply</div>
-      <div class="dtiles small">${tile(rep.today, "today")}${tile(rep.botReplies, "this week")}${tile(rep.planned, "planned")}${tile(rep.botHidden, "AI hidden")}</div>
+      <div class="dtiles small">${tile(rep.today, "today")}${tile(rep.botReplies, "last 7 days")}${tile(rep.planned, "planned")}${tile(rep.botHidden, "hidden · 7 days")}</div>
       ${daily.some((d) => d.replies) ? chartBox("Replies per day", "Last 7 days", bars) : `<div class="hint" style="margin-top:6px">No auto-replies in the last 7 days yet - the chart fills in as the bot replies.</div>`}`;
     if (daily.some((d) => d.replies)) chartTip($(".dbot .cwrap"), bars.pts);
     // ---- best times
