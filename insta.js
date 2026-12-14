@@ -387,14 +387,22 @@ export function setupComments(root, menu) {
   <div class="card style-card"><b>Your reply style</b><div class="hint style-sum" style="margin:4px 0 8px"></div>
     <button class="btn small learn">Learn my style</button> <span class="hint learn-msg"></span></div>
   <div class="feed-wrap">
-    <div class="row" style="justify-content:space-between"><b>Recent posts</b><button class="btn small refresh">Refresh</button></div>
+    <div class="row" style="justify-content:space-between"><b>Recent posts</b><button class="btn small refresh">↻ Refresh</button></div>
+    <div class="hint rmsg" style="margin:-4px 2px 8px"></div>
     <div class="feed"></div>
   </div>
   <div class="cview" hidden>
-    <button class="btn small back">← All posts</button>
-    <div class="row"><label class="hint"><input type="checkbox" class="unanswered" checked> Only comments I haven't replied to</label></div>
-    <div class="phead"></div>
-    <div class="clist"></div>
+    <div class="row" style="justify-content:space-between"><button class="btn small back">← All posts</button><button class="btn small prefresh">↻ Refresh</button></div>
+    <div class="hint prmsg" style="margin:-4px 2px 8px"></div>
+    <div class="pgrid">
+      <div class="pleft">
+        <div class="row"><label class="hint"><input type="checkbox" class="unanswered" checked> Only comments I haven't replied to</label></div>
+        <div class="phead"></div>
+        <aside class="pstats pstats-m"></aside>
+        <div class="clist"></div>
+      </div>
+      <aside class="pstats pstats-d"></aside>
+    </div>
   </div></div>`;
   const $ = (s) => root.querySelector(s);
   let current = null, posts = [], feedPager = null, cPager = null, feedScroll = 0;
@@ -441,6 +449,7 @@ export function setupComments(root, menu) {
       <div class="hint selectable" style="margin:0 2px 10px">${esc((m.caption || "").slice(0, 300))}</div>
       ${m.permalink ? `<a class="btn small" href="${safeUrl(m.permalink)}" target="_blank" rel="noopener">Open on Instagram</a>` : ""}` : "";
     $(".clist").innerHTML = "";
+    showSavedStats(id);
     cPager?.stop();
     const me = profiles.current().username, q = profiles.q(), onlyNew = $(".unanswered").checked;
     cPager = pager($(".clist"),
@@ -482,8 +491,115 @@ export function setupComments(root, menu) {
     b.disabled = false;
   };
   // back keeps the posts you already loaded and your place in the list
-  $(".back").onclick = () => { cPager?.stop(); cPager = null; current = null; showFeed(true); window.scrollTo(0, feedScroll); };
-  $(".refresh").onclick = feed;
+  $(".back").onclick = () => { cPager?.stop(); cPager = null; current = null; sseq++; clearTimeout(sTimer); showFeed(true); window.scrollTo(0, feedScroll); };
+  // 14/12/2026: Refresh = ask the helper to read new comments NOW (they go to Needs OK / Planned / Hidden like always), then reload
+  async function checkNow(media, msgEl, btn) {
+    btn.disabled = true; const old = btn.textContent; btn.textContent = "↻ Checking…"; msgEl.textContent = "Looking for new comments… (nothing is posted)";
+    try {
+      let r, guard = 0;
+      let nw = 0;
+      do { r = await api("POST", `/api/auto/check?${profiles.q()}`, media ? { media } : {}); nw += r.found || 0; } while (!r.done && ++guard < 20);
+      msgEl.textContent = `Checked ✓ ${nw ? `${nw} new comment${nw > 1 ? "s" : ""} - see Needs OK / Planned below` : "no new comments"} · ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+      window.dispatchEvent(new Event("aitr:checked"));
+    } catch (e) { msgEl.textContent = e.message; }
+    btn.disabled = false; btn.textContent = old;
+  }
+  $(".refresh").onclick = async () => { await checkNow(null, $(".rmsg"), $(".refresh")); feed(); };
+  $(".prefresh").onclick = async () => { const id = current; if (!id) return; await checkNow(id, $(".prmsg"), $(".prefresh")); if (current === id) { const y = window.scrollY; open(id); window.scrollTo(0, y); loadStats(id); } };
+
+  // ---- 14/12/2026: how this post is doing (beside the comments on a wide screen, under the photo on a phone)
+  // 14/12/2026 (your rule): post numbers are fetched ONLY when you tap "Get stats" / Refresh - never by themselves
+  let sseq = 0, sTimer = null;
+  function showSavedStats(id) {
+    sseq++; $(".pstats-d").innerHTML = $(".pstats-m").innerHTML = "";
+    const saved = memo.get("pstats:" + profiles.q() + ":" + id, 30 * 864e5), box = statsBox();
+    if (saved) { paintStats(box, saved, true); return; }
+    box.innerHTML = `<div class="card" style="text-align:center"><div class="ctitle">📊 How is this post doing?</div><div class="hint" style="margin:4px 0 10px">Views, reach, saves, shares, health check and more. Loaded only when you ask.</div><button class="btn primary sget">Get stats</button></div>`;
+    box.querySelector(".sget").onclick = () => loadStats(id);
+  }
+  const wide = () => matchMedia("(min-width: 1000px)").matches;
+  const statsBox = () => (wide() ? $(".pstats-d") : $(".pstats-m"));
+  async function loadStats(id, quiet = false) {
+    const my = ++sseq; clearTimeout(sTimer);
+    $(".pstats-d").innerHTML = $(".pstats-m").innerHTML = "";
+    const box = statsBox();
+    const ck = "pstats:" + profiles.q() + ":" + id, saved = memo.get(ck, 864e5);
+    if (!quiet) box.innerHTML = `<div class="shimmer"></div><div class="shimmer" style="height:180px"></div>`;
+    try {
+      const d = await api("GET", `/api/media/${id}/insights?${profiles.q()}`);
+      if (my !== sseq || current !== id) return;
+      d.fetchedAt = Date.now(); memo.set(ck, d);
+      paintStats(statsBox(), d);
+    } catch (e) { if (my === sseq) { if (saved) paintStats(statsBox(), saved, true); else box.innerHTML = `<div class="card"><div class="hint">Post stats aren't available: ${esc(e.message)}</div></div>`; } }
+  }
+  matchMedia("(min-width: 1000px)").addEventListener?.("change", () => { if (current) showSavedStats(current); });
+  const k = (v) => (v == null ? "–" : v >= 10000 ? (v / 1000).toFixed(v >= 100000 ? 0 : 1) + "k" : Number(v).toLocaleString());
+  const ago2 = (h) => (h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`);
+  function viewsSvg(d) {
+    const at = Date.parse(d.at), cur = d.curve.map(([t, v]) => [(t - at) / 36e5, v]), nor = d.normalCurve.map(([t, v], i) => [(t - at) / 36e5, v]).filter((x) => x[1] != null);
+    const pts0 = [[0, 0], ...cur], W = 320, Hh = 140, L = 8, R = 46, top = 12, bot = 18;
+    const maxX = Math.max(1, ...pts0.map((p) => p[0])), maxY = Math.max(1, ...pts0.map((p) => p[1]), ...nor.map((p) => p[1]));
+    const x = (h) => L + ((W - L - R) * h) / maxX, y = (v) => top + (Hh - top - bot) * (1 - v / maxY);
+    const path = (ps) => ps.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ");
+    let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img"><line x1="4" x2="${W - 4}" y1="${Hh - bot}" y2="${Hh - bot}" class="axis"/>`;
+    if (nor.length > 1) s += `<path d="${path([[0, 0], ...nor])}" fill="none" stroke="#8b93a7" stroke-width="1.5" stroke-dasharray="4 4" opacity=".8" class="area"/>`;
+    const lp = pts0[pts0.length - 1];
+    s += `<path d="${path(pts0)} L${x(lp[0])},${Hh - bot} L${x(0)},${Hh - bot} Z" fill="${CH}" opacity=".12" class="area"/>`;
+    s += `<path d="${path(pts0)}" fill="none" stroke="${CH}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" pathLength="1" class="draw"/>`;
+    s += `<circle cx="${x(lp[0])}" cy="${y(lp[1])}" r="4.5" fill="${CH}" stroke="var(--panel)" stroke-width="2" class="endpt"/>`;
+    s += `<text x="${x(lp[0]) + 7}" y="${y(lp[1]) + 4}" class="val">${esc(k(lp[1]))}</text>`;
+    s += `<text x="${x(0)}" y="${Hh - 4}" class="tick">posted</text><text x="${x(maxX)}" y="${Hh - 4}" class="tick" text-anchor="end">${esc(ago2(maxX))}</text>`;
+    const pts = cur.map(([h, v]) => ({ x: x(h), label: `${ago2(h)} after posting: ${v.toLocaleString()} views` }));
+    return { svg: s + `</svg>`, pts: pts.length ? pts : [{ x: x(0), label: "posted" }] };
+  }
+  function paintStats(box, d, old = false) {
+    if (!box) return;
+    const N = d.numbers || {}, nm = d.normal || {}, R_ = d.rates || {}, H = d.health;
+    const hl = H ? { great: ["Doing great", `${H.ratio}× your normal views (vs ${H.how}).`], normal: ["Normal", `About your usual views (${H.ratio}× vs ${H.how}).`],
+      slow: ["A bit slow", `${Math.round(H.ratio * 100)}% of your usual views (vs ${H.how}).`], low: ["Much lower than usual", `Only ${Math.round(H.ratio * 100)}% of your usual views (vs ${H.how}). Instagram may be showing it to fewer people.`],
+      learning: ["Health check is learning", "The helper now saves each post's views every hour. After 2-3 posts it can tell you if a new post is slower or faster than your normal."] }[H.level] : null;
+    const tl = (v, label) => `<div class="dtile"><b>${v}</b><span>${label}</span></div>`;
+    const pct = (v) => (v == null ? "–" : v + "%");
+    const chip = (a, b) => { if (a == null || !b) return `<span class="chip same">–</span>`; const p = Math.round((a / b - 1) * 100); return `<span class="chip ${p > 5 ? "up" : p < -5 ? "down" : "same"}">${p > 0 ? "+" : ""}${p}%</span>`; };
+    const meter = (label, v, max, i, note = "") => v == null ? "" : `<div class="meter"><div class="ml"><b>${label}</b><span>${pct(v)}${note}</span></div><div class="mt"><div class="mf" style="--w:${Math.min(100, (v / max) * 100)}%;--d:${i * 90}ms"></div></div></div>`;
+    const vc = d.curve && d.curve.length > 1 ? viewsSvg(d) : null;
+    const peak = (() => { const c = d.curve || []; let best = null; for (let i = 1; i < c.length; i++) { const g = c[i][1] - c[i - 1][1], hrs = (c[i][0] - c[i - 1][0]) / 36e5; if (hrs > 0.3 && hrs < 3 && (!best || g / hrs > best.g)) best = { g: Math.round(g / hrs), t: c[i][0] }; } return best; })();
+    box.innerHTML = `
+      <div class="card">
+        <div class="hero"><div><div class="big count">${(N.views ?? 0).toLocaleString()}</div><div class="bigl">views · ${ago2(d.ageH)} old</div></div>
+          ${d.lastHour && d.lastHour.views > 0 ? `<span class="delta">+${d.lastHour.views.toLocaleString()} in ${d.lastHour.mins} min</span>` : ""}</div>
+        ${hl ? `<div class="health ${H.level}" style="margin-top:12px"><span class="dot"></span><div><b>${hl[0]}</b>${esc(hl[1])}</div></div>` : ""}
+        ${vc ? chartBox("Views over time", "", vc) + (d.normalCurve.some((x) => x[1] != null) ? `<div class="legend"><span><i style="background:${CH}"></i>this ${d.reel ? "reel" : "post"}</span><span><i style="background:#8b93a7"></i>your normal</span></div>` : "") : `<div class="hint" style="margin-top:10px">📈 The views-over-time graph fills in as the helper saves this post's views every hour.</div>`}
+      </div>
+      <div class="dtiles small">${[tl(k(N.reach), "reached"), tl(k(N.likes), "likes"), tl(k(N.comments), "comments"), tl(k(N.saved), "saves"), tl(k(N.shares), "shares"),
+        d.reel ? tl(N.total_interactions == null ? "–" : k(N.total_interactions), "interactions") : tl(k(N.profile_visits), "profile visits"),
+        d.reel ? "" : tl(N.follows == null ? "–" : "+" + N.follows, "follows"), tl(R_.repeatViews == null ? "–" : R_.repeatViews + "×", "views per person")].join("")}</div>
+      ${d.watch ? `<div class="card"><div class="ctitle">🎬 Reel watch time</div><div class="dtiles small" style="grid-template-columns:repeat(2,1fr)">${tl(d.watch.avgSec == null ? "–" : d.watch.avgSec + "s", "average watch")}${tl(d.watch.totalMin == null ? "–" : k(d.watch.totalMin) + " min", "watched in total")}</div>
+        <div class="hint">${d.watch.avgSec == null ? "" : d.watch.avgSec >= 15 ? "People are staying - great hook 👏" : d.watch.avgSec >= 7 ? "Average hold. A stronger first 2 seconds can push this up." : "Most people swipe away early - try a faster start or text on screen in the first second."}</div></div>` : ""}
+      <div class="card"><div class="ctitle">How people reacted</div>
+        ${meter("Engagement", R_.engagement, Math.max(100, R_.engagement || 0), 0, " of people reached")}
+        ${meter("Liked", R_.likeRate, 30, 1, " of views")}
+        ${meter("Saved", R_.saveRate, 10, 2, " of reached")}
+        ${meter("Shared", R_.shareRate, 10, 3, " of reached")}
+        ${d.reel ? "" : meter("Followed you", R_.followRate, 5, 4, " of reached")}
+      </div>
+      <div class="card"><div class="ctitle">Vs your normal ${d.reel ? "reel" : "post"}</div><div class="hint">Typical of your last ${nm.posts || 0} ${d.reel ? "reels" : "posts"} (their totals so far - a new post is still growing)</div>
+        <div class="cmp"><b>Views</b><span class="hint">${k(N.views)} vs ${k(nm.views)}</span>${chip(N.views, nm.views)}
+          <b>Likes</b><span class="hint">${k(N.likes)} vs ${k(nm.likes)}</span>${chip(N.likes, nm.likes)}
+          <b>Comments</b><span class="hint">${k(N.comments)} vs ${k(nm.comments)}</span>${chip(N.comments, nm.comments)}</div>
+        ${d.rank ? `<div class="hint" style="margin-top:8px">🏅 #${d.rank.place} of your last ${d.rank.of} ${d.reel ? "reels" : "posts"} by views</div>` : ""}
+      </div>
+      <div class="card"><div class="ctitle">More about this ${d.reel ? "reel" : "post"}</div>
+        <div class="drow"><span>Views per hour since posting</span><b>${k(R_.perHour)}</b></div>
+        ${peak ? `<div class="drow"><span>Fastest hour</span><b>+${k(peak.g)}/h at ${new Date(peak.t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</b></div>` : ""}
+        ${N.profile_visits != null && N.reach ? `<div class="drow"><span>Visited your profile after seeing it</span><b>${((N.profile_visits / N.reach) * 100).toFixed(1)}%</b></div>` : ""}
+        <div class="drow"><span>Posted</span><b>${esc(fmtDT(d.at))}</b></div>
+      </div>
+      <div class="pupd">Numbers from ${d.fetchedAt ? fmtDT(d.fetchedAt) : "now"} · <button class="btn small sget">↻ Update stats</button></div>`;
+    box.querySelector(".sget").onclick = () => loadStats(d.id);
+    if (vc) chartTip(box.querySelector(".cwrap"), vc.pts);
+    countUp(box);
+  }
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) feed(); });
   return { show: async () => { await profiles.load().catch(() => {}); if (!posts.length || !current) feed(); }, refresh: () => (current ? open(current) : feed()) };
 }
@@ -932,6 +1048,7 @@ export function setupAuto(root, menu) {
     tab = b.dataset.tab; root.querySelectorAll(".segs button").forEach((x) => x.classList.toggle("on", x === b)); load();
   }));
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) { status(); load(); } });
+  window.addEventListener("aitr:checked", () => { status(); load(); });      // 14/12/2026: Refresh in Comments -> Needs OK / Planned update at once
   return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); status(); load(); }, refresh: () => Promise.all([status(), load()]) };
 }
 
@@ -939,6 +1056,30 @@ export function setupAuto(root, menu) {
 // One place for how the account is doing: followers, this week, top posts, the bot, best times, what's next.
 // Charts: single series in one validated hue (#7484fa on the dark card), thin marks, tap/hover for values.
 const CH = "#7484fa";
+const stillMotion = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+// 14/12/2026: numbers count up from 0 when a card appears ("1,234", "+56", "12.5%", "3.2k" keep their look)
+function countUp(root) {
+  root.querySelectorAll(".dtile").forEach((t, i) => t.style.setProperty("--i", i));
+  if (stillMotion()) return;
+  root.querySelectorAll(".dtile b, .count").forEach((el) => {
+    const txt = el.textContent.trim(), m = txt.match(/^([+-]?)([\d,]*\.?\d+)(.*)$/);
+    if (!m || el.dataset.counted === txt) return;
+    el.dataset.counted = txt;
+    const sign = m[1], num = parseFloat(m[2].replace(/,/g, "")), dec = (m[2].split(".")[1] || "").length, rest = m[3], comma = m[2].includes(",") || num >= 1000;
+    if (!(num > 0)) return;
+    const t0 = performance.now(), dur = 900 + Math.min(500, num);
+    const fmt = (v) => sign + (dec ? v.toFixed(dec) : comma ? Math.round(v).toLocaleString() : String(Math.round(v))) + rest;
+    const step = (t) => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = fmt(num * e); if (k < 1) requestAnimationFrame(step); else el.textContent = txt; };
+    requestAnimationFrame(step);
+  });
+}
+// Instagram's "online followers" hours are in US Pacific time - turn them into India time
+function onlineIst(online) {
+  const now = new Date(), la = new Date(now.toLocaleString("en-US", { timeZone: "America/Los_Angeles" })), utc = new Date(now.toLocaleString("en-US", { timeZone: "UTC" }));
+  const laOff = Math.round((la - utc) / 60000);           // e.g. -480
+  return Object.entries(online).map(([h, v]) => { const m = (((+h * 60 - laOff + 330) % 1440) + 1440) % 1440; return [m, v]; }).sort((a, b) => a[0] - b[0]);
+}
+const hm12 = (m) => { const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? ":" + String(mm).padStart(2, "0") : ""}${h < 12 ? "am" : "pm"}`; };
 function chartTip(wrap, pts) {           // pts: [{x, label}] in svg viewBox units; shows the nearest one
   const svg = wrap.querySelector("svg"), tip = wrap.querySelector(".ctip");
   const show = (e) => {
@@ -956,7 +1097,7 @@ function barsSvg(vals, labels, fmt = (v) => v, tickEvery = 1) {
   const pts = [];
   vals.forEach((v, i) => {
     const cx = 4 + slot * i + slot / 2, x = cx - bw / 2, top = y(v), h = Hh - pad - top;
-    if (h > 0.5) { const r = Math.min(4, h); s += `<path d="M${x},${Hh - pad} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${Hh - pad} Z" fill="${CH}"/>`; }
+    if (h > 0.5) { const r = Math.min(4, h); s += `<path d="M${x},${Hh - pad} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${Hh - pad} Z" fill="${CH}" class="cbar" style="--i:${i}"/>`; }
     if (i % tickEvery === 0) s += `<text x="${cx}" y="${Hh - 4}" class="tick" text-anchor="middle">${esc(labels[i])}</text>`;
     if (i === mi && v > 0) s += `<text x="${cx}" y="${top - 4}" class="val" text-anchor="middle">${esc(fmt(v))}</text>`;
     pts.push({ x: cx, label: `${labels[i]}: ${fmt(v)}` });
@@ -969,9 +1110,9 @@ function lineSvg(points, fmt = (v) => v) {   // points: [[label, value]]
   const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ");
   const last = points.length - 1;
   let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img"><line x1="4" x2="${W - 4}" y1="${Hh - pad}" y2="${Hh - pad}" class="axis"/>`;
-  s += `<path d="${d} L${x(last)},${Hh - pad} L${x(0)},${Hh - pad} Z" fill="${CH}" opacity=".1"/>`;
-  s += `<path d="${d}" fill="none" stroke="${CH}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-  s += `<circle cx="${x(last)}" cy="${y(points[last][1])}" r="4.5" fill="${CH}" stroke="var(--panel)" stroke-width="2"/>`;
+  s += `<path d="${d} L${x(last)},${Hh - pad} L${x(0)},${Hh - pad} Z" fill="${CH}" opacity=".1" class="area"/>`;
+  s += `<path d="${d}" fill="none" stroke="${CH}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" pathLength="1" class="draw"/>`;
+  s += `<circle cx="${x(last)}" cy="${y(points[last][1])}" r="4.5" fill="${CH}" stroke="var(--panel)" stroke-width="2" class="endpt"/>`;
   s += `<text x="${x(last) + 8}" y="${y(points[last][1]) + 4}" class="val">${esc(fmt(points[last][1]))}</text>`;
   s += `<text x="${x(0)}" y="${Hh - 4}" class="tick">${esc(points[0][0])}</text><text x="${x(last)}" y="${Hh - 4}" class="tick" text-anchor="end">${esc(points[last][0])}</text>`;
   return { svg: s + `</svg>`, pts: points.map((p, i) => ({ x: x(i), label: `${p[0]}: ${fmt(p[1])}` })) };
@@ -988,8 +1129,8 @@ function signedBarsSvg(vals, labels, fmt = (v) => v, tickEvery = 1) {
     if (v != null && v !== 0) {
       const yv = y(v), h = Math.abs(yv - y0), r = Math.min(bw > 6 ? 4 : 1, h);
       s += v > 0
-        ? `<path d="M${x},${y0} V${yv + r} Q${x},${yv} ${x + r},${yv} H${x + bw - r} Q${x + bw},${yv} ${x + bw},${yv + r} V${y0} Z" fill="${CH}"/>`
-        : `<path d="M${x},${y0} V${yv - r} Q${x},${yv} ${x + r},${yv} H${x + bw - r} Q${x + bw},${yv} ${x + bw},${yv - r} V${y0} Z" fill="${CH}" opacity=".55"/>`;
+        ? `<path d="M${x},${y0} V${yv + r} Q${x},${yv} ${x + r},${yv} H${x + bw - r} Q${x + bw},${yv} ${x + bw},${yv + r} V${y0} Z" fill="${CH}" class="cbar" style="--i:${i}"/>`
+        : `<path d="M${x},${y0} V${yv - r} Q${x},${yv} ${x + r},${yv} H${x + bw - r} Q${x + bw},${yv} ${x + bw},${yv - r} V${y0} Z" fill="${CH}" opacity=".55" class="cbar neg" style="--i:${i}"/>`;
     }
     if (i % tickEvery === 0) s += `<text x="${cx}" y="${Hh - 4}" class="tick" text-anchor="middle">${esc(labels[i])}</text>`;
     if (i === mi && v > 0) s += `<text x="${Math.min(W - 20, Math.max(16, cx))}" y="${y(v) - 4}" class="val" text-anchor="middle">${esc(fmt(v))}</text>`;
@@ -1040,12 +1181,12 @@ function daySvg(pts) {   // pts: [{h (0..24), v, now?}]
   let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img"><line x1="4" x2="${W - 4}" y1="${Hh - pad}" y2="${Hh - pad}" class="axis"/>`;
   for (const t of [0, 6, 12, 18, 24]) s += `<line x1="${x(t)}" x2="${x(t)}" y1="${Hh - pad}" y2="${Hh - pad + 3}" class="axis"/><text x="${x(t)}" y="${Hh - 4}" class="tick" text-anchor="${t === 0 ? "start" : t === 24 ? "end" : "middle"}">${h12(t)}</text>`;
   const area = `M${x(pts[0].h)},${Hh - pad} ` + pts.map((p) => `L${x(p.h).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ") + ` L${x(pts[pts.length - 1].h)},${Hh - pad} Z`;
-  s += `<path d="${area}" fill="${CH}" opacity=".1"/>`;
+  s += `<path d="${area}" fill="${CH}" opacity=".1" class="area"/>`;
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i], dashed = b.h - a.h > 1.01;
     s += `<line x1="${x(a.h).toFixed(1)}" y1="${y(a.v).toFixed(1)}" x2="${x(b.h).toFixed(1)}" y2="${y(b.v).toFixed(1)}" stroke="${CH}" stroke-width="2" stroke-linecap="round"${dashed ? ' stroke-dasharray="4 4" opacity=".6"' : ""}/>`;
   }
-  pts.forEach((p, i) => { const last = i === pts.length - 1; s += `<circle cx="${x(p.h).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${last ? 4.5 : 3}" fill="${CH}" stroke="var(--panel)" stroke-width="${last ? 2 : 1}"/>`; });
+  pts.forEach((p, i) => { const last = i === pts.length - 1; s += `<circle cx="${x(p.h).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${last ? 4.5 : 3}" fill="${CH}" stroke="var(--panel)" stroke-width="${last ? 2 : 1}" class="endpt" style="animation-delay:${Math.round(300 + 700 * i / Math.max(1, pts.length - 1))}ms"/>`; });
   const lp = pts[pts.length - 1];
   s += `<text x="${x(lp.h) + 7}" y="${y(lp.v) + 4}" class="val">${esc(Number(lp.v).toLocaleString())}</text>`;
   return { svg: s + `</svg>`, pts: pts.map((p) => ({ x: x(p.h), label: `${p.now ? "now (" + t12(p.h) + ")" : p.h === 24 ? "11:59 PM" : h12(p.h)}: ${Number(p.v).toLocaleString()} followers` })) };
@@ -1130,12 +1271,15 @@ const chartBox = (title, sub, c, more = "") => `<div class="cwrap"><div class="c
 
 export function setupDashboard(root, menu, go = () => {}) {
   root.innerHTML = `<div class="who-slot"></div><div class="dbody">
-    <div class="row" style="justify-content:space-between;margin-top:0"><b class="dtitle">Overview</b><button class="btn small dref">Refresh</button></div>
+    <div class="row" style="justify-content:space-between;margin-top:0"><b class="dtitle">Overview</b><button class="btn small dref">↻ Refresh</button></div>
+    <div class="hint dwhen" style="margin:-2px 2px 8px"></div>
     <div class="dtiles"></div>
     <div class="card dfoll"></div>
+    <div class="card dgrow"></div>
     <div class="card dtop"></div>
     <div class="card dbot"></div>
     <div class="card dtimes"></div>
+    <div class="card daud"></div>
     <div class="card dnext"></div>
   </div>`;
   const $ = (s) => root.querySelector(s), n = (v) => (v == null ? "–" : Number(v).toLocaleString());
@@ -1144,17 +1288,25 @@ export function setupDashboard(root, menu, go = () => {}) {
   let dseq = 0;
   const md = (d) => { const [, m, dd] = d.split("-"); return `${+dd} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m - 1]}`; };
 
-  async function load() {
+  async function load(fetchNow = false) {
     const c = profiles.current();
     $(".who-slot").replaceChildren(whoLine(menu));
     $(".dbody").style.display = c ? "" : "none";
     if (!c) return;
     // 09/12/2026: the last numbers show at once; fresh ones replace them in 1-3 s. The message count
     // (Instagram takes 5-7 s for it) no longer holds up the page - it fills in by itself.
-    const q = profiles.q(), my = ++dseq, key = "dash:" + q, saved = memo.get(key, 7 * 864e5), ref = $(".dref");
+    const q = profiles.q(), my = ++dseq, key = "dash:" + q, saved = memo.get(key, 365 * 864e5), ref = $(".dref");
+    // 14/12/2026 (your rule): opening the dashboard shows the last numbers; Instagram is asked only when you tap Refresh
+    if (!fetchNow) {
+      if (saved) { paint(saved); if (saved.ins) paintIns(saved.ins); $(".dwhen").textContent = saved.at ? `Numbers from ${fmtDT(saved.at)} - tap Refresh for new ones` : "Tap Refresh for new numbers"; }
+      else { $(".dtiles").innerHTML = `<p class="hint">Tap <b>Refresh</b> to load your numbers.</p>`; root.querySelectorAll(".dbody > .card").forEach((c) => (c.innerHTML = "")); $(".dwhen").textContent = ""; }
+      return;
+    }
     if (saved) paint(saved); else $(".dtiles").innerHTML = `<p class="hint">Loading...</p>`;
     ref.disabled = true; ref.textContent = "Updating…";
     const dmsP = api("GET", `/api/dm/threads?limit=25&${q}`).catch(() => null);
+    const insP = api("GET", `/api/insights/account?fresh=1&${q}`).catch(() => null);      // 14/12/2026: follows/unfollows + audience (slower - fills in by itself)
+    if (saved && saved.ins) paintIns(saved.ins);
     const [rep, bt, posts, stat, fol] = await Promise.all([
       api("GET", `/api/report?${q}`).catch((e) => ({ error: e.message })),
       api("GET", `/api/best-times?${q}`).catch(() => null),
@@ -1163,12 +1315,14 @@ export function setupDashboard(root, menu, go = () => {}) {
       api("GET", `/api/followers?${q}`).catch(() => null),
     ]);
     if (my !== dseq) return;
-    ref.disabled = false; ref.textContent = "Refresh";
+    ref.disabled = false; ref.textContent = "↻ Refresh";
     if (rep.error) { if (!saved) $(".dtiles").innerHTML = `<p class="hint">${esc(rep.error)}</p>`; else alert(`Couldn't update: ${rep.error}`); return; }
-    const d = { rep, bt, posts, stat, fol, dmsWaiting: saved ? saved.dmsWaiting : null };
-    const same = saved && JSON.stringify({ ...saved, dmsWaiting: 0 }) === JSON.stringify({ ...d, dmsWaiting: 0 });
+    const d = { rep, bt, posts, stat, fol, dmsWaiting: saved ? saved.dmsWaiting : null, ins: saved ? saved.ins : null, at: Date.now() };
+    $(".dwhen").textContent = `Numbers from ${fmtDT(d.at)}`;
+    const same = saved && JSON.stringify({ ...saved, dmsWaiting: 0, ins: 0, at: 0 }) === JSON.stringify({ ...d, dmsWaiting: 0, ins: 0, at: 0 });
     if (!same) paint(d);                       // unchanged -> leave the page as it is (keeps the day you were looking at)
     memo.set(key, d);
+    insP.then((ins) => { if (my !== dseq || !ins) return; d.ins = ins; memo.set(key, d); if (!saved || JSON.stringify(saved.ins) !== JSON.stringify(ins)) paintIns(ins); });
     const dms = await dmsP;
     if (my !== dseq || !dms || !dms.data) return;
     d.dmsWaiting = dms.data.filter((t) => t.waiting).length; memo.set(key, d);
@@ -1217,8 +1371,53 @@ export function setupDashboard(root, menu, go = () => {}) {
       ${up.slice(0, 3).map((p) => `<div class="drow"><b>${new Date(p.publishAt).toLocaleDateString("en-GB", { weekday: "short" })} ${fmtDT(p.publishAt)}</b><span class="hint">${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])} · ${esc((p.caption || "").slice(0, 40))}</span></div>`).join("") || `<div class="hint">Nothing scheduled.</div>`}
       <div class="dtiles small" style="margin-top:8px">${tile(up.length, "scheduled", "", "schedule")}${tile(failed, "failed", failed ? "down" : "", "schedule")}${tile(waiting == null ? "–" : waiting, "DMs waiting", (waiting ? "warn " : "") + "dmw", "messages")}${tile(quota ? `${quota.quota_usage}/${quota.config?.quota_total ?? 100}` : "–", "posts used (24 h)")}</div>`;
     root.querySelectorAll("[data-go]").forEach((el) => (el.onclick = () => go(el.dataset.go)));
+    countUp(root);
   }
-  $(".dref").onclick = load;
+  // 14/12/2026: new followers vs unfollows per day, and who your audience is
+  function paintIns(ins) {
+    const days = (ins.days || []).slice(-14), have = days.filter((x) => x.follows != null);
+    if (have.length) {
+      const W = 320, Hh = 150, top = 14, bot = 18, nn = days.length, slot = (W - 8) / nn, bw = Math.min(14, slot - 4);
+      const hi = Math.max(1, ...have.map((x) => x.follows)), lo = Math.max(1, ...have.map((x) => x.unfollows || 0)), mid = top + ((Hh - top - bot) * hi) / (hi + lo);
+      const y = (v) => mid - ((mid - top) * v) / hi, yd = (v) => mid + ((Hh - bot - mid) * v) / lo;
+      let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img"><line x1="4" x2="${W - 4}" y1="${mid}" y2="${mid}" class="axis"/>`; const pts = [];
+      days.forEach((x, i) => {
+        const cx = 4 + slot * i + slot / 2, bx = cx - bw / 2;
+        if (x.follows) { const t = y(x.follows), r = Math.min(4, mid - t); s += `<path d="M${bx},${mid} V${t + r} Q${bx},${t} ${bx + r},${t} H${bx + bw - r} Q${bx + bw},${t} ${bx + bw},${t + r} V${mid} Z" fill="#3ecf8e" class="cbar" style="--i:${i}"/>`; }
+        if (x.unfollows) { const t = yd(x.unfollows), r = Math.min(4, t - mid); s += `<path d="M${bx},${mid} V${t - r} Q${bx},${t} ${bx + r},${t} H${bx + bw - r} Q${bx + bw},${t} ${bx + bw},${t - r} V${mid} Z" fill="#ff7a7a" class="cbar neg" style="--i:${i}"/>`; }
+        if (i % 2 === (nn - 1) % 2) s += `<text x="${cx}" y="${Hh - 4}" class="tick" text-anchor="middle">${esc(md(x.date).split(" ")[0])}</text>`;
+        pts.push({ x: cx, label: `${md(x.date)}: ${x.follows == null ? "not counted yet" : `+${x.follows} new, -${x.unfollows || 0} left (net ${x.follows - (x.unfollows || 0) >= 0 ? "+" : ""}${x.follows - (x.unfollows || 0)})`}${x.reach ? ` · ${x.reach.toLocaleString()} reached` : ""}` });
+      });
+      const c = { svg: s + `</svg>`, pts }, last7 = have.slice(-7), sum = (k) => last7.reduce((a, x) => a + (x[k] || 0), 0);
+      const reach7 = days.slice(-7).reduce((a, x) => a + (x.reach || 0), 0), gone = days.filter((x) => x.follows == null).length;
+      $(".dgrow").innerHTML = `<div class="ctitle">New followers vs unfollows</div>
+        <div class="dtiles small">${tile("+" + sum("follows").toLocaleString(), "new · 7 days", "up")}${tile("-" + sum("unfollows").toLocaleString(), "left · 7 days", "down")}${tile((sum("unfollows") / Math.max(1, sum("follows")) * 100).toFixed(0) + "%", "left vs new")}${tile(n(reach7), "reached · 7 days")}</div>
+        ${chartBox("Per day", `Last ${days.length} days · tap a bar${gone ? ` · Instagram adds the last ${gone} day${gone > 1 ? "s" : ""} after ~2 days` : ""}`, c)}
+        <div class="legend"><span><i style="background:#3ecf8e"></i>new followers</span><span><i style="background:#ff7a7a"></i>unfollowed</span></div>`;
+      chartTip($(".dgrow .cwrap"), pts);
+    } else $(".dgrow").innerHTML = `<div class="ctitle">New followers vs unfollows</div><div class="hint">${ins.errors && ins.errors.follows ? esc(ins.errors.follows) : "Instagram hasn't shared these numbers yet."}</div>`;
+    // audience
+    const A = ins.audience || {}, total = (arr) => arr.reduce((a, x) => a + x[1], 0);
+    let cn = null; try { cn = new Intl.DisplayNames(["en"], { type: "region" }); } catch (e) {}
+    const list = (arr, name = (k) => k) => { const t = total(arr) || 1, mx = Math.max(1, ...arr.map((x) => x[1])); return arr.map(([k, v], i) => `<div class="hbar"><span>${esc(name(k))}</span><div class="t"><div class="f" style="--w:${(v / mx) * 100}%;--d:${i * 60}ms"></div></div><span class="v">${Math.round((v / t) * 100)}%</span></div>`).join(""); };
+    const g = { M: "Men", F: "Women", U: "Not shown" };
+    let online = "";
+    if (ins.online) {
+      const oi = onlineIst(ins.online), best = [...oi].sort((a, b) => b[1] - a[1]).slice(0, 3).map((x) => x[0]).sort((a, b) => a - b);
+      const ob = barsSvg(oi.map((x) => x[1]), oi.map((x) => hm12(x[0])), (v) => `${v} online`, 4);
+      online = chartBox("When your followers are online", `India time · busiest: ${best.map(hm12).join(", ")}`, ob, "From Instagram: how many of your followers were on Instagram at each hour (average of recent days).");
+      setTimeout(() => { const w = root.querySelector(".daud .cwrap"); if (w) chartTip(w, ob.pts); });
+    }
+    $(".daud").innerHTML = `<div class="ctitle">Your audience</div>
+      ${A.country || A.city || A.age || A.gender ? `<div class="agrid">
+        ${A.country ? `<div><h4>Countries</h4>${list(A.country, (k) => (cn ? cn.of(k) : k))}</div>` : ""}
+        ${A.city ? `<div><h4>Cities</h4>${list(A.city, (k) => k.split(",")[0])}</div>` : ""}
+        ${A.age ? `<div><h4>Age</h4>${list([...A.age].sort((a, b) => (a[0] < b[0] ? -1 : 1)))}</div>` : ""}
+        ${A.gender ? `<div><h4>Gender</h4>${list(A.gender, (k) => g[k] || k)}</div>` : ""}</div>` : `<div class="hint">Instagram shares audience details once an account has enough followers.</div>`}
+      ${online}`;
+    countUp($(".dgrow"));
+  }
+  $(".dref").onclick = () => load(true);
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) load(); });
-  return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); load(); }, refresh: () => load() };
+  return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); load(); }, refresh: () => load(true) };
 }

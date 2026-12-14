@@ -525,6 +525,58 @@
   .ptr.ready{background:var(--accent,#7c5cff)}
   .ptr.spin span{display:inline-block;animation:ptrspin .8s linear infinite}
   @keyframes ptrspin{to{transform:rotate(360deg)}}
+
+  /* ---------- 14/12/2026: post stats panel (beside the comments) + chart animations ---------- */
+  .pgrid { display:block; }
+  .pstats { margin:4px 0 14px; }
+  .pstats .card { margin:0 0 12px; }
+  .pstats .hero { display:flex; align-items:flex-end; justify-content:space-between; gap:10px; }
+  .pstats .big { font-size:38px; font-weight:800; letter-spacing:-1.2px; line-height:1; font-variant-numeric:tabular-nums;
+                 background:linear-gradient(135deg,#fff,#b9c2ff); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .pstats .bigl { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); font-weight:700; margin-top:4px; }
+  .pstats .delta { font-size:12px; font-weight:700; color:var(--ok); background:rgba(62,207,142,.12); border-radius:999px; padding:3px 9px; white-space:nowrap; }
+  .health { display:flex; gap:10px; align-items:center; border-radius:14px; padding:10px 12px; font-size:13px; line-height:1.4; border:1px solid rgba(255,255,255,.08); background:rgba(255,255,255,.04); }
+  .health .dot { width:12px; height:12px; border-radius:50%; flex-shrink:0; background:var(--muted); box-shadow:0 0 0 0 currentColor; animation:hpulse 2s ease-out infinite; }
+  .health b { display:block; font-size:14px; }
+  .health.great .dot { background:var(--ok); color:rgba(62,207,142,.55); } .health.normal .dot { background:#7c8cff; color:rgba(124,140,255,.5); }
+  .health.slow .dot { background:var(--warn); color:rgba(255,181,71,.55); } .health.low .dot { background:var(--bad); color:rgba(255,107,107,.55); }
+  .health.learning .dot { animation:none; }
+  @keyframes hpulse { 0% { box-shadow:0 0 0 0 currentColor; } 70% { box-shadow:0 0 0 9px transparent; } 100% { box-shadow:0 0 0 0 transparent; } }
+  .meter { margin:9px 0 0; } .meter .ml { display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:4px; } .meter .ml span { color:var(--muted); }
+  .meter .mt { position:relative; height:8px; border-radius:6px; background:rgba(255,255,255,.07); overflow:visible; }
+  .meter .mf { position:absolute; left:0; top:0; bottom:0; border-radius:6px; background:linear-gradient(90deg,#7c8cff,#b66dff); width:var(--w); animation:mfill 1s cubic-bezier(.2,.8,.2,1) both; animation-delay:var(--d,0ms); }
+  .meter .mn { position:absolute; top:-3px; bottom:-3px; width:2px; border-radius:2px; background:#fff; opacity:.75; left:var(--n); }
+  @keyframes mfill { from { width:0; } to { width:var(--w); } }
+  .cmp { display:grid; grid-template-columns:auto 1fr auto; gap:6px 10px; align-items:center; font-size:13px; margin-top:6px; }
+  .cmp .chip { font-size:11.5px; font-weight:700; border-radius:999px; padding:2px 8px; text-align:center; }
+  .chip.up { color:var(--ok); background:rgba(62,207,142,.12); } .chip.down { color:var(--bad); background:rgba(255,107,107,.12); } .chip.same { color:var(--muted); background:rgba(255,255,255,.06); }
+  .legend { display:flex; gap:14px; font-size:11.5px; color:var(--muted); margin:4px 2px 0; } .legend i { display:inline-block; width:14px; height:3px; border-radius:2px; vertical-align:middle; margin-right:5px; }
+  .hbar { display:grid; grid-template-columns:minmax(70px,38%) 1fr auto; gap:8px; align-items:center; font-size:13px; margin:5px 0; }
+  .hbar .t { height:8px; border-radius:6px; background:rgba(255,255,255,.06); } .hbar .f { height:100%; border-radius:6px; background:#7484fa; width:var(--w); animation:mfill .9s cubic-bezier(.2,.8,.2,1) both; animation-delay:var(--d,0ms); }
+  .hbar .v { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .agrid { display:grid; grid-template-columns:1fr; gap:4px 22px; } .agrid h4 { margin:12px 0 4px; font-size:12px; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); }
+  .pupd { font-size:11.5px; color:var(--muted); text-align:right; margin:-4px 2px 8px; }
+  .shimmer { height:120px; border-radius:16px; background:linear-gradient(90deg,rgba(255,255,255,.03) 0%,rgba(255,255,255,.08) 50%,rgba(255,255,255,.03) 100%); background-size:200% 100%; animation:shim 1.2s linear infinite; margin-bottom:12px; }
+  @keyframes shim { from { background-position:200% 0; } to { background-position:-200% 0; } }
+  /* charts come alive: bars grow, lines draw, the end dot pops, tiles rise one after another */
+  .chart .cbar { transform-box:fill-box; transform-origin:50% 100%; animation:barup .75s cubic-bezier(.2,.8,.2,1) both; animation-delay:calc(var(--i,0) * 40ms); }
+  .chart .cbar.neg { transform-origin:50% 0%; }
+  @keyframes barup { from { transform:scaleY(0); } to { transform:scaleY(1); } }
+  .chart .draw { stroke-dasharray:1; stroke-dashoffset:1; animation:draw 1.1s cubic-bezier(.4,0,.2,1) forwards; }
+  @keyframes draw { to { stroke-dashoffset:0; } }
+  .chart .area { animation:fadein .9s .3s ease both; } .chart .endpt { transform-box:fill-box; transform-origin:center; animation:popin .45s 1s cubic-bezier(.3,1.6,.5,1) both; }
+  @keyframes fadein { from { opacity:0; } } @keyframes popin { from { transform:scale(0); } }
+  .dtiles .dtile, .pstats .dtile { animation:rise .5s cubic-bezier(.2,.8,.2,1) both; animation-delay:calc(var(--i,0) * 45ms); }
+  @media (min-width: 640px) { .agrid { grid-template-columns:1fr 1fr; } }
+  @media (min-width: 1000px) {
+    .pgrid { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr); gap:22px; align-items:start; }
+    .pstats { position:sticky; top:calc(env(safe-area-inset-top) + var(--top-h) + 14px); margin:0; max-height:calc(100vh - var(--top-h) - 40px); overflow:auto; scrollbar-width:thin; padding-right:2px; }
+    .pgrid .clist { grid-template-columns:1fr; }
+  }
+  @media (min-width: 900px) { .dbody .cplot { max-width:760px; margin:0 auto; } }    /* charts don't grow huge on a wide screen */
+  @media (prefers-reduced-motion: reduce) {
+    .chart .cbar, .chart .draw, .chart .area, .chart .endpt, .meter .mf, .hbar .f, .dtiles .dtile, .pstats .dtile, .health .dot, .shimmer { animation:none !important; stroke-dashoffset:0; }
+  }
 </style>
 </head>
 <body>
