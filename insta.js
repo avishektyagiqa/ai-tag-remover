@@ -424,7 +424,7 @@ export function setupComments(root, menu) {
           return `<div class="plist-row post" data-id="${m.id}">
             <div class="pthumb"><img src="${esc(ps[0] || "")}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">${n > 1 ? `<span class="badge">1/${n}</span>` : k ? `<span class="badge">${k}</span>` : ""}</div>
             <div class="pinfo"><div class="cap">${esc(m.caption || "(no caption)")}</div>
-              <div class="stats"><span>♥ ${m.like_count ?? 0}</span><span>💬 ${m.comments_count ?? 0}</span><span>${ago(m.timestamp)}</span></div>
+              <div class="stats"><span>♥ ${m.like_count ?? 0}</span><span>💬 ${m.comments_count ?? 0}</span>${m.views != null ? `<span>👁 ${m.views >= 10000 ? (m.views / 1000).toFixed(m.views >= 100000 ? 0 : 1) + "k" : m.views}</span>` : ""}<span>${ago(m.timestamp)}</span></div>
               ${n > 1 ? `<div class="minis">${ps.slice(0, 5).map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join("")}${n > 5 ? `<span>+${n - 5}</span>` : ""}</div>` : ""}</div>
             <span class="chev">›</span></div>`;
         }).join(""));
