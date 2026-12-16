@@ -457,12 +457,13 @@ export function setupComments(root, menu) {
       (all) => {
         // 16/12/2026: YOUR comment (e.g. pinned) shows too when someone answered it and you haven't replied to them yet
         const unanswered = (c) => (c.replies?.data || []).filter((r, k, a) => r.username && r.username !== me && !a.slice(k + 1).some((x) => x.username === me && (x.text || "").toLowerCase().includes("@" + r.username.toLowerCase())));
-        const show = onlyNew ? all.filter((c) => c.username === me ? unanswered(c).length : !(c.replies?.data || []).some((r) => r.username === me)) : all;
+        // 16/12/2026: your own comments (pinned questions) live in the 📌 Pinned tab - not repeated here as "waiting"
+        const show = onlyNew ? all.filter((c) => c.username !== me && !(c.replies?.data || []).some((r) => r.username === me)) : all;
         $(".clist").insertAdjacentHTML("beforeend", show.map((c) => {
           const s = suggest(c, me), tag = { spam: ["Looks like spam", "var(--bad)"], careful: ["Negative - answer yourself", "var(--warn)"], question: ["Question - you may want to write your own answer", "var(--accent)"], mention: ["Tags a friend - a reply is optional", "var(--muted)"] }[s.kind];
           const own = c.username === me, open_ = own ? new Set(unanswered(c).map((r) => r.id)) : new Set();
           return `<div class="card cm" data-id="${c.id}">
-            ${own ? `<div class="convtag" style="margin-bottom:6px">📌 Your comment · ${open_.size} repl${open_.size === 1 ? "y" : "ies"} waiting</div>` : ""}
+            ${own ? `<div class="convtag" style="margin-bottom:6px">📌 Your comment - its replies are in the 📌 Pinned tab</div>` : ""}
             <div class="row" style="justify-content:space-between;margin:0"><b>@${esc(c.username || "someone")}</b><span class="hint">${c.timestamp ? fmtDT(c.timestamp) : ""}${c.hidden ? " - hidden" : ""}</span></div>
             <div>${ctext(c.text, m && m.permalink, c.username, c.timestamp)}</div>${tag && !own ? `<div class="hint" style="color:${tag[1]}">${tag[0]}</div>` : ""}
             ${(c.replies?.data || []).map((r) => `<div class="hint rline" style="margin-left:12px${open_.has(r.id) ? ";color:var(--text)" : ""}">↳ @${esc(r.username)}: ${ctext(r.text, m && m.permalink, r.username, r.timestamp)}${r.username && r.username !== me ? ` <button class="btn small rto" data-u="${esc(r.username)}" style="padding:2px 9px;font-size:12px;margin-left:4px">↩ Reply</button>` : ""}</div>`).join("")}
@@ -818,6 +819,7 @@ export function setupAuto(root, menu) {
   <div class="abody">
     <div class="card astatus"><p class="hint">Loading...</p></div>
     <div class="segs">
+      <button data-tab="pinned">📌 Pinned<span class="n pinn"></span></button>
       <button data-tab="review" class="on">Needs OK<span class="n"></span></button>
       <button data-tab="planned">Planned<span class="n"></span></button>
       <button data-tab="replied">Replied<span class="n"></span></button>
@@ -830,6 +832,7 @@ export function setupAuto(root, menu) {
   const $ = (s) => root.querySelector(s);
   let tab = "review", lp = null, st = null;
   const HELP = {
+    pinned: "Replies to YOUR own comments (like a pinned question). They stay here only: no Needs OK cards, no notifications, and the bot never answers them by itself. Tap ↩ Reply to answer someone. New replies are counted on the tab until you open it. (Replies saying 'fake', AI or spam are still hidden automatically.)",
     review: "Comments the bot isn't sure about. Edit the reply if you like, then ✓ to approve or ✗ to skip. Nothing here is posted without your ✓.",
     planned: "Replies the bot will post in the next few minutes (your newest post first; 1-2 minutes after the helper finds the comment, one at a time, 7:45 AM - 11 PM; right away in fast mode after a new post). ✗ cancels one; Post now sends it right away.",
     replied: "Today's replies. The list starts fresh every night at 11:30 PM (the helper still remembers them, so nobody gets a second reply). Undo deletes a reply from Instagram.",
@@ -964,8 +967,62 @@ export function setupAuto(root, menu) {
     el.animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 250 });
   }
 
+  // ---- 16/12/2026: 📌 Pinned - your comment on top, everyone's replies under it
+  async function loadPinned() {
+    const q = profiles.q(), box = $(".alist");
+    box.innerHTML = `<p class="hint">Loading...</p>`;
+    let r; try { r = await api("GET", `/api/auto/pinned?${q}`); } catch (e) { box.innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
+    if (tab !== "pinned") return;
+    const me = (profiles.current() || {}).username;
+    if (!r.data.length) { box.innerHTML = `<p class="hint">No replies to your own comments yet. Pin a question on a post - the answers show up here.</p>`; return; }
+    box.innerHTML = r.data.map((p) => {
+      const others = p.replies.filter((x) => !x.mine), fresh = others.filter((x) => x.new).length;
+      return `<div class="card pincard" data-id="${p.id}" style="grid-column:1/-1">
+        <div class="row" style="gap:10px;margin:0;align-items:flex-start">
+          ${p.thumb ? `<img src="${esc(p.thumb)}" alt="" style="width:52px;height:52px;border-radius:10px;object-fit:cover;flex-shrink:0" onerror="this.style.display='none'">` : ""}
+          <div style="flex:1;min-width:0"><div class="convtag">📌 Your comment${fresh ? ` · <b>${fresh} new</b>` : ""}</div>
+            <div class="selectable" style="font-weight:700;margin:4px 0 2px">${esc(p.text)}</div>
+            <div class="hint">${others.length} repl${others.length === 1 ? "y" : "ies"} · ${fmtDT(p.at)}${p.permalink ? ` · <a href="${safeUrl(p.permalink)}" target="_blank" rel="noopener">Open post</a>` : ""}</div></div>
+        </div>
+        <div class="pinreplies">${p.replies.map((x, k) => `<div class="pinr${x.mine ? " mine" : ""}${x.new ? " new" : ""}${k < p.replies.length - 25 ? " old" : ""}" data-r="${x.id}" data-u="${esc(x.user)}">
+            <div class="row" style="justify-content:space-between;margin:0;gap:6px"><b>${x.mine ? "you" : "@" + esc(x.user)}${x.new ? ` <span class="newdot">new</span>` : ""}${x.answered ? ` <span class="hint">✓ replied</span>` : ""}</b><span class="hint">${x.at ? fmtDT(x.at) : ""}</span></div>
+            <div class="selectable">${esc(x.text)}</div>
+            ${x.mine ? "" : `<button class="btn small rto" style="margin-top:4px">↩ Reply</button><div class="rbox" hidden></div>`}
+          </div>`).join("")}
+          ${p.replies.length > 25 ? `<button class="btn small showall">Show all ${p.replies.length}</button>` : ""}</div>
+      </div>`;
+    }).join("");
+    box.querySelectorAll(".showall").forEach((b) => (b.onclick = () => { b.closest(".pinreplies").classList.add("all"); b.remove(); }));
+    box.querySelectorAll(".pinr .rto").forEach((b) => (b.onclick = () => {
+      const row = b.closest(".pinr"), card = b.closest(".pincard"), rb = row.querySelector(".rbox"), u = row.dataset.u;
+      if (!rb.hidden) { rb.hidden = true; return; }
+      const txt = row.querySelector(".selectable").textContent, sg = suggest({ text: txt, username: u }, me).list.slice(0, 3);
+      rb.hidden = false;
+      rb.innerHTML = `<div class="row" style="margin:6px 0">${sg.map((t) => `<button class="btn small sug">${esc(t)}</button>`).join("")}</div>
+        <textarea class="inp rtext" rows="2">@${esc(u)} </textarea>
+        <div class="row"><button class="btn small primary send">Reply</button><button class="btn small cancel">Cancel</button><span class="hint rmsg"></span></div>`;
+      const ta = rb.querySelector(".rtext"); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+      rb.querySelectorAll(".sug").forEach((x) => (x.onclick = () => { ta.value = x.textContent; ta.focus(); }));
+      rb.querySelector(".cancel").onclick = () => (rb.hidden = true);
+      rb.querySelector(".send").onclick = async () => {
+        const msg = ta.value.trim(); if (!msg || msg === "@" + u) return ta.focus();
+        const btn = rb.querySelector(".send"); btn.disabled = true; btn.textContent = "Sending…";
+        try {
+          await api("POST", `/api/auto/pinned/reply?${profiles.q()}`, { comment: card.dataset.id, to: row.dataset.r, message: msg });
+          remember(msg);
+          rb.hidden = true; b.remove();
+          row.querySelector("b").insertAdjacentHTML("beforeend", ` <span class="hint">✓ replied</span>`);
+          row.insertAdjacentHTML("afterend", `<div class="pinr mine"><div class="row" style="justify-content:space-between;margin:0"><b>you</b><span class="hint">just now</span></div><div class="selectable">${esc(msg)}</div></div>`);
+          if (!stillMotion()) row.nextElementSibling.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "ease-out" });
+        } catch (e) { btn.disabled = false; btn.textContent = "Reply"; rb.querySelector(".rmsg").textContent = e.message; }
+      };
+    }));
+    // you've seen them now: the number on the tab goes away (the "new" marks stay until you leave the tab)
+    if (r.unread) api("POST", `/api/auto/pinned/seen?${q}`).then(() => { const n = root.querySelector(".pinn"); if (n) n.textContent = ""; }).catch(() => {});
+  }
   function load() {
     lp?.stop(); $(".alist").innerHTML = ""; $(".tabhelp").innerHTML = `About this list${info(esc(HELP[tab]))}`;
+    if (tab === "pinned") return loadPinned();
     // Replied tab: stays until you clear it (Clear all) or remove items one by one
     if (tab === "replied") {
       $(".tabhelp").insertAdjacentHTML("beforeend", ` <button class="btn small clear-all" style="margin-top:6px">Clear all</button>`);

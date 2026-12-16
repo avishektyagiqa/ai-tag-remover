@@ -574,6 +574,14 @@
     .pgrid .clist { grid-template-columns:1fr; }
   }
   @media (min-width: 900px) { .dbody .cplot { max-width:760px; margin:0 auto; } }    /* charts don't grow huge on a wide screen */
+  /* 16/12/2026: 📌 Pinned tab */
+  .pinreplies { margin-top:10px; border-left:2px solid rgba(124,140,255,.35); padding-left:12px; }
+  .pinr { padding:8px 10px; border-radius:12px; margin:6px 0; background:rgba(255,255,255,.03); }
+  .pinr.mine { background:rgba(124,140,255,.10); margin-left:18px; }
+  .pinr.new { background:rgba(124,140,255,.16); box-shadow:inset 3px 0 0 var(--accent); animation:rise .45s ease both; }
+  .pinreplies .pinr.old { display:none; } .pinreplies.all .pinr.old { display:block; }
+  .newdot { font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#fff; background:var(--accent); border-radius:999px; padding:1px 7px; vertical-align:middle; }
+  .segs .pinn:not(:empty) { background:var(--bad); color:#fff; border-radius:999px; padding:0 7px; margin-left:5px; font-size:11px; font-weight:800; }
   @media (prefers-reduced-motion: reduce) {
     .chart .cbar, .chart .draw, .chart .area, .chart .endpt, .meter .mf, .hbar .f, .dtiles .dtile, .pstats .dtile, .health .dot, .shimmer { animation:none !important; stroke-dashoffset:0; }
   }
