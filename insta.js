@@ -455,21 +455,27 @@ export function setupComments(root, menu) {
     cPager = pager($(".clist"),
       async (after) => { const r = await api("GET", `/api/comments?media=${id}&limit=10&${q}${after ? `&after=${encodeURIComponent(after)}` : ""}`); return { items: r.data || [], next: r.next }; },
       (all) => {
-        const show = onlyNew ? all.filter((c) => c.username !== me && !(c.replies?.data || []).some((r) => r.username === me)) : all;
+        // 16/12/2026: YOUR comment (e.g. pinned) shows too when someone answered it and you haven't replied to them yet
+        const unanswered = (c) => (c.replies?.data || []).filter((r, k, a) => r.username && r.username !== me && !a.slice(k + 1).some((x) => x.username === me && (x.text || "").toLowerCase().includes("@" + r.username.toLowerCase())));
+        const show = onlyNew ? all.filter((c) => c.username === me ? unanswered(c).length : !(c.replies?.data || []).some((r) => r.username === me)) : all;
         $(".clist").insertAdjacentHTML("beforeend", show.map((c) => {
           const s = suggest(c, me), tag = { spam: ["Looks like spam", "var(--bad)"], careful: ["Negative - answer yourself", "var(--warn)"], question: ["Question - you may want to write your own answer", "var(--accent)"], mention: ["Tags a friend - a reply is optional", "var(--muted)"] }[s.kind];
+          const own = c.username === me, open_ = own ? new Set(unanswered(c).map((r) => r.id)) : new Set();
           return `<div class="card cm" data-id="${c.id}">
+            ${own ? `<div class="convtag" style="margin-bottom:6px">📌 Your comment · ${open_.size} repl${open_.size === 1 ? "y" : "ies"} waiting</div>` : ""}
             <div class="row" style="justify-content:space-between;margin:0"><b>@${esc(c.username || "someone")}</b><span class="hint">${c.timestamp ? fmtDT(c.timestamp) : ""}${c.hidden ? " - hidden" : ""}</span></div>
-            <div>${ctext(c.text, m && m.permalink, c.username, c.timestamp)}</div>${tag ? `<div class="hint" style="color:${tag[1]}">${tag[0]}</div>` : ""}
-            ${(c.replies?.data || []).map((r) => `<div class="hint" style="margin-left:12px">↳ @${esc(r.username)}: ${ctext(r.text, m && m.permalink, r.username, r.timestamp)}</div>`).join("")}
-            <div class="row">${s.list.map((t) => `<button class="btn small sug">${esc(t)}</button>`).join("")}</div>
-            <textarea class="inp rtext" rows="2" placeholder="Write a reply..."></textarea>
+            <div>${ctext(c.text, m && m.permalink, c.username, c.timestamp)}</div>${tag && !own ? `<div class="hint" style="color:${tag[1]}">${tag[0]}</div>` : ""}
+            ${(c.replies?.data || []).map((r) => `<div class="hint rline" style="margin-left:12px${open_.has(r.id) ? ";color:var(--text)" : ""}">↳ @${esc(r.username)}: ${ctext(r.text, m && m.permalink, r.username, r.timestamp)}${r.username && r.username !== me ? ` <button class="btn small rto" data-u="${esc(r.username)}" style="padding:2px 9px;font-size:12px;margin-left:4px">↩ Reply</button>` : ""}</div>`).join("")}
+            ${own ? "" : `<div class="row">${s.list.map((t) => `<button class="btn small sug">${esc(t)}</button>`).join("")}</div>`}
+            <textarea class="inp rtext" rows="2" placeholder="${own ? "Tap ↩ Reply next to someone, then write..." : "Write a reply..."}"></textarea>
             <div class="row"><button class="btn small primary send">Reply</button><button class="btn small hide">${c.hidden ? "Unhide" : "Hide"}</button><button class="btn small del">Delete</button></div></div>`;
         }).join(""));
         $(".clist").querySelectorAll(".cm:not([data-on])").forEach((card) => {
           card.dataset.on = 1;
           const cid = card.dataset.id, c = all.find((x) => x.id === cid), box = card.querySelector(".rtext");
           card.querySelectorAll(".sug").forEach((b) => (b.onclick = () => { box.value = b.textContent; box.focus(); }));
+          // reply to someone who answered in this thread: Instagram puts it in the same thread, starting with @them
+          card.querySelectorAll(".rto").forEach((b) => (b.onclick = () => { box.value = `@${b.dataset.u} ` + box.value.replace(/^@[\w.]+\s*/, ""); box.focus(); box.setSelectionRange(box.value.length, box.value.length); }));
           card.querySelector(".send").onclick = async () => {
             const msg = box.value.trim(); if (!msg) return box.focus();
             try { await api("POST", `/api/comments/${cid}/reply?${profiles.q()}`, { message: msg }); remember(msg); card.style.opacity = 0.5; card.querySelector(".send").textContent = "Replied ✓"; } catch (e) { alert(e.message); }
@@ -896,7 +902,7 @@ export function setupAuto(root, menu) {
     const head = `<div style="display:flex;gap:10px">${pic}<div style="flex:1;min-width:0">
         <div class="ahead"><b class="auser">@${esc(i.user)}</b><span class="hint ameta">${i.ai ? `<span class="aibadge">🤖 Gemma</span> ` : ""}${when(i.at)}</span></div>
         ${(i.conv || i.thread) && i.history && i.history.length ? `<div class="convh">${i.history.map((m, k) => `<div class="${m.fromMe ? "me" : ""}"><b>${m.fromMe ? "you" : "@" + esc(m.user || "")}</b> ${esc(m.text || "") || "(GIF / sticker)"}${i.histEn && i.histEn[k] && i.histEn[k] !== m.text ? `<div class="tr">↳ ${esc(i.histEn[k])}</div>` : ""}</div>`).join("")}</div>` : ""}
-        <div class="selectable">${i.conv ? `<span class="convtag">🗨️ round ${i.round || 2}/3</span> ` : i.thread ? `<span class="convtag">↩️ in @${esc(i.thread)}'s thread</span> ` : i.parent ? `<span class="convtag">↩️ reply in a thread</span> ` : ""}${ctext(i.text, i.permalink, i.user, i.at)}</div>
+        <div class="selectable">${i.conv ? `<span class="convtag">🗨️ round ${i.round || 2}/3</span> ` : i.ownThread ? `<span class="convtag">📌 reply to YOUR comment</span> ` : i.thread ? `<span class="convtag">↩️ in @${esc(i.thread)}'s thread</span> ` : i.parent ? `<span class="convtag">↩️ reply in a thread</span> ` : ""}${ctext(i.text, i.permalink, i.user, i.at)}</div>
         ${i.langName && i.en ? `<div class="trbox"><div class="trh">🌐 Translation · ${esc(i.langName)} → English</div><span class="selectable">${esc(i.en)}</span></div>` : ""}
         <div class="hint">${esc(i.reason || "")}${i.lang === "hinglish" ? " · Hinglish" : ""}${i.others ? ` · +${i.others} other comment${i.others > 1 ? "s" : ""} from this person (skipped)` : ""}${i.held ? " · used if you skip their chosen one" : ""}${i.error ? ` · <span style="color:var(--bad)">${esc(i.error)}</span>` : ""}</div></div></div>`;
     const open = i.permalink ? `<a class="btn small" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener">Post</a>` : "";
