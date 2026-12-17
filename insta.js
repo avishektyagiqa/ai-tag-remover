@@ -859,7 +859,7 @@ export function setupAuto(root, menu) {
             ${on && st.paused ? `<div class="hint">Back tomorrow at ${s.startHour}:${String(s.startMin || 0).padStart(2, "0")} AM.</div>` : on && st.fast && st.latest ? `<div class="hint"><b>⚡ Fast mode for your new post until ${new Date(st.latest.at + 90 * 60000).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}</b></div>` : ""}</div>
           <input type="checkbox" class="ena" ${on ? "checked" : ""}>
         </div>
-        <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Pace: <select class="gap"><option value="1">1 reply / min</option><option value="2">1 reply / 2 min</option><option value="3">1 reply / 3 min</option><option value="5">1 reply / 5 min</option></select></span><span>Max ${s.perRun}/hour</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span></div>
+        <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Pace: <select class="gap"><option value="1">1 reply / min</option><option value="2">1 reply / 2 min</option><option value="3">1 reply / 3 min</option><option value="5">1 reply / 5 min</option></select></span><span>Max ${s.perRun}/hour</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span><label class="askf" style="display:inline-flex;gap:5px;align-items:center"><input type="checkbox" class="askfol" ${s.askFollow !== false ? "checked" : ""}> 💌 Ask first-timers to follow${info("<p>When someone comments on your posts for the <b>first time ever</b>, about 1 in 5 of their replies gets a short friendly line at the end, like “follow for more 💛”.</p><p>At most 20 a day, never twice to the same person, never on questions, negative comments or other languages. The card shows 💌 so you can see it and edit it out before you ✓.</p><p>Instagram doesn't tell apps who already follows you, so this goes only to first-time commenters.</p>")}</label></div>
         ${s.ai === "suggest" ? `<div class="aitrial">🤖 <b>Gemma trial</b> · day ${Math.floor((Date.now() - (s.aiSince || Date.now())) / 864e5) + 1} · each reply waits for your ✓${info("Gemma writes every reply and each one waits for your ✓ in Needs OK. The trial keeps running until you say it should end.")}</div>` : ""}
         ${st.ai ? `<div class="aisrc"><span>🤖 Replies by</span><div class="srcsw">${[["auto", "Auto"], ["cg", "CG"], ["lp", "LP"], ["hl", "HL"]].map(([k, t]) => `<button data-m="${k}" class="${st.ai.mode === k ? "on" : ""}">${t}</button>`).join("")}</div>${info(`<p><b>Auto</b> - Cloud Gemma first; when its free credits run out, your laptop (if “Start laptop AI” is running); if neither, the helper.</p><p><b>CG</b> - Cloud Gemma only (free credits, back every day at 5:30 AM).</p><p><b>LP</b> - your laptop only (free, as many as you like - the laptop must be on with “Start laptop AI” open).</p><p><b>HL</b> - helper only: its own short replies, Gemma is not used at all.</p><p>Whatever is chosen, the helper's reply is always in the box when Gemma can't write.</p>`)}</div>
         <div class="hint srcnow">Now: ${{ cg: "☁️ Cloud Gemma", lp: "💻 Laptop Gemma", hl: "🧩 Helper only", wait: st.ai.mode === "lp" ? "⏸️ waiting - the laptop AI is not running (helper's reply in the box)" : "⏸️ waiting - cloud credits used up until 5:30 AM (helper's reply in the box)" }[st.ai.using]} · ☁️ ${st.ai.cloudLeft.toLocaleString("en-IN")} of ${st.ai.daily.toLocaleString("en-IN")} free cloud credits left today</div>` : ""}
@@ -892,6 +892,7 @@ export function setupAuto(root, menu) {
         status(); load();
       }));
       $(".gap").value = String(s.gapMin || 2);
+      $(".askfol").onchange = async (e) => { try { await api("POST", `/api/auto/settings?${profiles.q()}`, { askFollow: e.target.checked }); } catch (x) { alert(x.message); } };
       $(".gap").onchange = async (e) => { try { await api("POST", `/api/auto/settings?${profiles.q()}`, { gapMin: +e.target.value, perRun: Math.max(s.perRun, Math.floor(60 / +e.target.value)) }); } catch (x) { alert(x.message); } status(); };
       if ($(".non")) $(".non").onclick = async () => { try { await pushOn(); status(); } catch (x) { alert(x.message); } };
       if ($(".ntest")) $(".ntest").onclick = async () => { try { const r = await api("POST", "/api/push/test"); if (!r.sent) alert("Sent, but no phone confirmed it. If nothing arrives, turn notifications off and on again."); } catch (x) { alert(x.message); } };
@@ -905,7 +906,7 @@ export function setupAuto(root, menu) {
     const head = `<div style="display:flex;gap:10px">${pic}<div style="flex:1;min-width:0">
         <div class="ahead"><b class="auser">@${esc(i.user)}</b><span class="hint ameta">${i.ai ? `<span class="aibadge">🤖 Gemma</span> ` : ""}${when(i.at)}</span></div>
         ${(i.conv || i.thread) && i.history && i.history.length ? `<div class="convh">${i.history.map((m, k) => `<div class="${m.fromMe ? "me" : ""}"><b>${m.fromMe ? "you" : "@" + esc(m.user || "")}</b> ${esc(m.text || "") || "(GIF / sticker)"}${i.histEn && i.histEn[k] && i.histEn[k] !== m.text ? `<div class="tr">↳ ${esc(i.histEn[k])}</div>` : ""}</div>`).join("")}</div>` : ""}
-        <div class="selectable">${i.conv ? `<span class="convtag">🗨️ round ${i.round || 2}/3</span> ` : i.ownThread ? `<span class="convtag">📌 reply to YOUR comment</span> ` : i.thread ? `<span class="convtag">↩️ in @${esc(i.thread)}'s thread</span> ` : i.parent ? `<span class="convtag">↩️ reply in a thread</span> ` : ""}${ctext(i.text, i.permalink, i.user, i.at)}</div>
+        <div class="selectable">${fanTag(i)}${i.conv ? `<span class="convtag">🗨️ round ${i.round || 2}/3</span> ` : i.ownThread ? `<span class="convtag">📌 reply to YOUR comment</span> ` : i.thread ? `<span class="convtag">↩️ in @${esc(i.thread)}'s thread</span> ` : i.parent ? `<span class="convtag">↩️ reply in a thread</span> ` : ""}${ctext(i.text, i.permalink, i.user, i.at)}</div>
         ${i.langName && i.en ? `<div class="trbox"><div class="trh">🌐 Translation · ${esc(i.langName)} → English</div><span class="selectable">${esc(i.en)}</span></div>` : ""}
         <div class="hint">${esc(i.reason || "")}${i.lang === "hinglish" ? " · Hinglish" : ""}${i.others ? ` · +${i.others} other comment${i.others > 1 ? "s" : ""} from this person (skipped)` : ""}${i.held ? " · used if you skip their chosen one" : ""}${i.error ? ` · <span style="color:var(--bad)">${esc(i.error)}</span>` : ""}</div></div></div>`;
     const open = i.permalink ? `<a class="btn small" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener">Post</a>` : "";
@@ -1330,6 +1331,8 @@ function followersCard(el, f) {
   render();
 }
 
+// 17/12/2026: ⭐ regulars / 💎 super fans / 🆕 first comment ever, and 💌 when the reply asks them to follow
+const fanTag = (i) => (i.fan ? `<span class="fantag ${i.fan.tier}">${i.fan.tier === "super" ? `💎 Super fan · ${i.fan.n} posts` : i.fan.tier === "regular" ? `⭐ Regular · ${i.fan.n} posts` : "🆕 First comment ever"}</span> ` : "") + (i.followAsk ? `<span class="fantag ask">💌 asks to follow</span> ` : "");
 const chartBox = (title, sub, c, more = "") => `<div class="cwrap"><div class="ctitle">${title}${more ? info(more) : ""}</div>${sub ? `<div class="hint">${sub}</div>` : ""}<div class="cplot">${c.svg}<div class="ctip" hidden></div></div></div>`;
 
 export function setupDashboard(root, menu, go = () => {}) {
@@ -1343,6 +1346,7 @@ export function setupDashboard(root, menu, go = () => {}) {
     <div class="card dbot"></div>
     <div class="card dtimes"></div>
     <div class="card daud"></div>
+    <div class="card dfans"></div>
     <div class="card dnext"></div>
   </div>`;
   const $ = (s) => root.querySelector(s), n = (v) => (v == null ? "–" : Number(v).toLocaleString());
@@ -1361,13 +1365,14 @@ export function setupDashboard(root, menu, go = () => {}) {
     const q = profiles.q(), my = ++dseq, key = "dash:" + q, saved = memo.get(key, 365 * 864e5), ref = $(".dref");
     // 14/12/2026 (your rule): opening the dashboard shows the last numbers; Instagram is asked only when you tap Refresh
     if (!fetchNow) {
-      if (saved) { paint(saved); if (saved.ins) paintIns(saved.ins); $(".dwhen").textContent = saved.at ? `Numbers from ${fmtDT(saved.at)} - tap Refresh for new ones` : "Tap Refresh for new numbers"; }
+      if (saved) { paint(saved); if (saved.ins) paintIns(saved.ins); paintFans(saved.fans); $(".dwhen").textContent = saved.at ? `Numbers from ${fmtDT(saved.at)} - tap Refresh for new ones` : "Tap Refresh for new numbers"; }
       else { $(".dtiles").innerHTML = `<p class="hint">Tap <b>Refresh</b> to load your numbers.</p>`; root.querySelectorAll(".dbody > .card").forEach((c) => (c.innerHTML = "")); $(".dwhen").textContent = ""; }
       return;
     }
     if (saved) paint(saved); else $(".dtiles").innerHTML = `<p class="hint">Loading...</p>`;
     ref.disabled = true; ref.textContent = "Updating…";
     const dmsP = api("GET", `/api/dm/threads?limit=25&${q}`).catch(() => null);
+    const fansP = api("GET", `/api/auto/fans?${q}`).catch(() => null);                    // 17/12/2026: ⭐ fans (the helper's own list - no Instagram call)
     const insP = api("GET", `/api/insights/account?fresh=1&${q}`).catch(() => null);      // 14/12/2026: follows/unfollows + audience (slower - fills in by itself)
     if (saved && saved.ins) paintIns(saved.ins);
     const [rep, bt, posts, stat, fol] = await Promise.all([
@@ -1385,6 +1390,7 @@ export function setupDashboard(root, menu, go = () => {}) {
     const same = saved && JSON.stringify({ ...saved, dmsWaiting: 0, ins: 0, at: 0 }) === JSON.stringify({ ...d, dmsWaiting: 0, ins: 0, at: 0 });
     if (!same) paint(d);                       // unchanged -> leave the page as it is (keeps the day you were looking at)
     memo.set(key, d);
+    fansP.then((f) => { if (my !== dseq || !f) return; d.fans = f; memo.set(key, d); paintFans(f); });
     insP.then((ins) => { if (my !== dseq || !ins) return; d.ins = ins; memo.set(key, d); if (!saved || JSON.stringify(saved.ins) !== JSON.stringify(ins)) paintIns(ins); });
     const dms = await dmsP;
     if (my !== dseq || !dms || !dms.data) return;
@@ -1479,6 +1485,27 @@ export function setupDashboard(root, menu, go = () => {}) {
         ${A.gender ? `<div><h4>Gender</h4>${list(A.gender, (k) => g[k] || k)}</div>` : ""}</div>` : `<div class="hint">Instagram shares audience details once an account has enough followers.</div>`}
       ${online}`;
     countUp($(".dgrow"));
+  }
+  function paintFans(F) {
+    const el = $(".dfans"); if (!el) return;
+    if (!F) { el.innerHTML = ""; return; }
+    const head = `<div class="ctitle">⭐ Your fans${info("<p>Everyone who commented on your posts, remembered across ALL posts.</p><p><b>⭐ Regular</b> - commented on 3 or more different posts. <b>💎 Super fan</b> - 8 or more.</p><p>Their cards in Needs OK are marked, and Gemma answers them like someone you know. People hidden for fake / AI / spam are never counted.</p>")}</div>`;
+    if (!F.built) { el.innerHTML = `${head}<div class="hint">Reading all your posts to find your fans - this takes a few minutes the first time. Tap Refresh again later.</div>`; return; }
+    const ago = (t) => { const dd = Math.floor((Date.now() - t) / 864e5); return dd <= 0 ? "today" : dd === 1 ? "yesterday" : `${dd} days ago`; };
+    const badge = (x) => (x.tier === "super" ? "💎" : x.tier === "regular" ? "⭐" : "");
+    const pl = (k) => `${k} post${k === 1 ? "" : "s"}`, topList = F.top.filter((x) => x.posts >= 2).slice(0, 12);
+    const mx = Math.max(1, ...topList.map((x) => x.posts));
+    const bars = topList.length ? topList.map((x, i) => `<div class="hbar"><span>${badge(x)} @${esc(x.user)}</span><div class="t"><div class="f" style="--w:${(x.posts / mx) * 100}%;--d:${i * 50}ms"></div></div><span class="v">${pl(x.posts)}</span></div>`).join("") : `<div class="hint">Nobody has commented on 2 or more posts yet.</div>`;
+    const people = (arr, f) => arr.length ? arr.map((x) => `<div class="fanrow"><a href="https://www.instagram.com/${encodeURIComponent(x.user)}/" target="_blank" rel="noopener">${badge(x)} @${esc(x.user)}</a><span class="hint">${f(x)}</span></div>`).join("") : `<div class="hint">Nobody yet.</div>`;
+    el.innerHTML = `${head}
+      <div class="dtiles fantiles">${tile(F.superFans, "💎 super fans")}${tile(F.regulars, "⭐ regulars")}${tile(F.newThisWeek, "🆕 new this week")}${tile(F.asked, "💌 asked to follow")}</div>
+      <h4 class="fanh">Top commenters</h4>${bars}
+      <div class="agrid">
+        <div><h4>🆕 New this week</h4>${people(F.newest, (x) => `first comment ${ago(x.first)}`)}</div>
+        <div><h4>💤 Regulars gone quiet (2+ weeks)</h4>${people(F.quiet, (x) => `${pl(x.posts)} · last ${ago(x.last)}`)}</div>
+      </div>
+      <div class="hint" style="margin-top:8px">${F.people.toLocaleString("en-IN")} people commented across ${F.posts} posts.</div>`;
+    countUp(el);
   }
   $(".dref").onclick = () => load(true);
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) load(); });
