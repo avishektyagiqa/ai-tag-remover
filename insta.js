@@ -302,6 +302,11 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
   // Instagram doesn't let apps pin: you get a notification + "Pin it" opens the post.
   const hm = (t) => { const [h, m] = String(t || "").split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
   const nextSlot = () => { const n = new Date(), m = n.getHours() * 60 + n.getMinutes(); return m < 7 * 60 + 31 || m >= 17 * 60 + 1 + 120 ? "07:31" : m < 17 * 60 + 1 ? "17:01" : "07:31"; };
+  // the day for a time: today if that time is still ahead, else tomorrow (India time = the phone's time)
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const dayFor = (t) => { const [h, m] = t.split(":").map(Number), d = new Date(); if (d.getHours() * 60 + d.getMinutes() > h * 60 + m) d.setDate(d.getDate() + 1); return ymd(d); };
+  const dmy = (x) => x.split("-").reverse().join("/");
+  const dayName = (x) => { const t = ymd(new Date()), n = new Date(); n.setDate(n.getDate() + 1); return x === t ? "today" : x === ymd(n) ? "tomorrow" : dmy(x); };
   let ncData = null;
   async function ncLoad() {
     const box = $(".ncard"); let q;
@@ -311,7 +316,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
   }
   function ncPaint() {
     const box = $(".ncard"), d = ncData, waiting = d.list.filter((i) => i.status === "waiting" && !i.every), every = d.list.filter((i) => i.every), past = d.list.filter((i) => !i.every && i.status !== "waiting").slice(0, 6);
-    const when = (i) => (i.mode === "time" ? `goes up at <b>${hm(i.time)}</b> on your newest post` : "goes on your <b>next post</b> as soon as it's up");
+    const when = (i) => (i.mode === "time" ? `goes up at <b>${hm(i.time)}</b> ${i.date ? `<b>${dayName(i.date)}</b>${dayName(i.date) === dmy(i.date) ? "" : ` (${dmy(i.date)})`}` : "(the next one)"} on your newest post` : "goes on your <b>next post</b> as soon as it's up");
     const row = (i) => {
       const st = i.every ? `🔁 every new post${i.uses && i.uses.length ? ` · used ${i.uses.length}×, last ${fmtDT(i.uses[i.uses.length - 1].at)}` : ""}`
         : i.status === "waiting" ? `⏳ waiting · ${when(i)}` : i.status === "done" ? `✅ added ${fmtDT(i.doneAt)}` : `⚠️ couldn't add: ${esc(i.error || "")}`;
@@ -320,26 +325,26 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
         <div class="row" style="margin:4px 0 0;gap:6px">${link ? `<a class="btn small primary" href="${esc(link)}" target="_blank" rel="noopener">📌 Open post to pin it</a>` : ""}${i.status === "failed" ? `<button class="btn small ncretry">Try on next post</button>` : ""}<button class="btn small ncdel">${i.status === "waiting" || i.every ? "Cancel" : "Remove"}</button></div></div>`;
     };
     box.innerHTML = `<div class="row" style="justify-content:space-between;margin:0"><b>💬 Comment for my next post</b><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" class="ncon" ${d.on ? "checked" : ""}> On</label></div>
-      <div class="hint" style="margin:4px 0 8px">For posts you schedule in Instagram: write your comment and the time it should go up. At that time it's added to your newest post (or as soon as the post appears, up to 2 hours later). Instagram doesn't let apps pin - you'll get a notification, then tap <b>📌 Open post to pin it</b>.${info("<p><b>At a time</b> - e.g. <b>7:31 AM</b> for your 7:30 post: at 7:31 the comment goes on your newest post if it went up in the hour before. If it's late, the helper keeps looking for 2 hours.</p><p><b>Next post</b> - on whatever you post next.</p><p><b>Every new post</b> - used again for each new post; if you add several, they take turns (better than the same text every day).</p><p>It never goes on a post from before you saved it, and only one saved comment goes on each post.</p>")}</div>
+      <div class="hint" style="margin:4px 0 8px">For posts you schedule in Instagram: write your comment and the time it should go up. At that time it's added to your newest post (or as soon as the post appears, up to 2 hours later). Instagram doesn't let apps pin - you'll get a notification, then tap <b>📌 Open post to pin it</b>.${info("<p><b>At a time</b> - pick the day and the time, e.g. <b>tomorrow 7:31 AM</b> for tomorrow's 7:30 post (leave the date empty = the next one, any day): at 7:31 the comment goes on your newest post if it went up in the hour before. If it's late, the helper keeps looking for 2 hours.</p><p><b>Next post</b> - on whatever you post next.</p><p><b>Every new post</b> - used again for each new post; if you add several, they take turns (better than the same text every day).</p><p>It never goes on a post from before you saved it, and only one saved comment goes on each post.</p>")}</div>
       <textarea class="nctxt" rows="3" placeholder="Your comment - e.g. a question to pin"></textarea>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0">
         <select class="ncmode"><option value="time">At a time</option><option value="next">On my next post</option><option value="every">On every new post</option></select>
-        <input type="time" class="nctime" value="${nextSlot()}"><button class="btn small ncq" data-t="07:31">7:31 AM</button><button class="btn small ncq" data-t="17:01">5:01 PM</button>
+        <input type="time" class="nctime" value="${nextSlot()}"><input type="date" class="ncdate" value="${dayFor(nextSlot())}" min="${ymd(new Date())}"><button class="btn small ncq" data-t="07:31">7:31 AM</button><button class="btn small ncq" data-t="17:01">5:01 PM</button>
       </div>
       <div class="row" style="margin:0 0 6px"><button class="btn primary ncsave">Save comment</button><span class="hint ncmsg"></span></div>
       ${waiting.length ? `<h4 class="fanh">Waiting</h4>${waiting.map(row).join("")}` : ""}
       ${every.length ? `<h4 class="fanh">On every new post</h4>${every.map(row).join("")}` : ""}
       ${past.length ? `<h4 class="fanh">Done</h4>${past.map(row).join("")}` : ""}`;
-    const mode = box.querySelector(".ncmode"), time = box.querySelector(".nctime");
-    const sync = () => { const t = mode.value === "time"; time.style.display = t ? "" : "none"; box.querySelectorAll(".ncq").forEach((b) => (b.style.display = t ? "" : "none")); };
+    const mode = box.querySelector(".ncmode"), time = box.querySelector(".nctime"), date = box.querySelector(".ncdate");
+    const sync = () => { const t = mode.value === "time"; time.style.display = date.style.display = t ? "" : "none"; box.querySelectorAll(".ncq").forEach((b) => (b.style.display = t ? "" : "none")); };
     mode.onchange = sync; sync();
-    box.querySelectorAll(".ncq").forEach((b) => (b.onclick = () => { time.value = b.dataset.t; }));
+    box.querySelectorAll(".ncq").forEach((b) => (b.onclick = () => { time.value = b.dataset.t; date.value = dayFor(b.dataset.t); }));
     const q = () => profiles.q(), msg = box.querySelector(".ncmsg");
     box.querySelector(".ncon").onchange = async (e) => { try { ncData = await api("POST", `/api/nextcomment/settings?${q()}`, { on: e.target.checked }); } catch (x) { alert(x.message); } ncPaint(); };
     box.querySelector(".ncsave").onclick = async () => {
       const text = box.querySelector(".nctxt").value.trim(), m = mode.value;
       if (!text) { msg.textContent = "Write the comment first."; return; }
-      try { ncData = await api("POST", `/api/nextcomment?${q()}`, { text, mode: m === "time" ? "time" : "next", time: time.value, every: m === "every" }); ncPaint(); toast(m === "time" ? `Saved ✓ - it goes up at ${hm(time.value)} on your newest post` : "Saved ✓"); }
+      try { ncData = await api("POST", `/api/nextcomment?${q()}`, { text, mode: m === "time" ? "time" : "next", time: time.value, date: date.value || null, every: m === "every" }); ncPaint(); toast(m === "time" ? `Saved ✓ - it goes up at ${hm(time.value)}${date.value ? " " + dayName(date.value) : ""} on your newest post` : "Saved ✓"); }
       catch (x) { msg.textContent = x.message; }
     };
     box.querySelectorAll(".ncdel").forEach((b) => (b.onclick = async () => { const id = b.closest(".ncrow").dataset.id; if (!confirm("Remove this comment from the list? (Nothing changes on Instagram.)")) return; try { ncData = await api("DELETE", `/api/nextcomment/${id}?${q()}`); ncPaint(); } catch (x) { alert(x.message); } }));
