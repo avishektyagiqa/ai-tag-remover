@@ -6,7 +6,7 @@ import { analyzeVideo, cleanVideo, videoMetadata, makeSlideshow } from "./video.
 import { loadBrand, drawTag } from "./tag.js";
 import { FILTERS, applyFilter, filterById, saveMyFilter, deleteMyFilter } from "./filters.js";
 import { learnFilter, packLut } from "./learnfilter.js";
-import { setupSchedule, setupComments, setupMessages, setupAuto, setupDashboard, setupProfileMenu, info } from "./insta.js";
+import { setupSchedule, setupComments, setupMessages, setupAuto, setupDashboard, setupFans, setupProfileMenu, info } from "./insta.js";
 
 const cleaned = [];          // cleaned files from this session -> "From cleaned results" in the Schedule tab
 const tabHooks = {};
@@ -523,7 +523,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "69";
+export const APP_VERSION = "70";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 // Android app (APK 2+): its screens load from the same website as the iPhone app, so it updates by itself too.
@@ -579,10 +579,12 @@ ready().then(() => {
   const goTab = (t) => { const b = document.querySelector(`.tabs button[data-page="${t}"]`); if (b) b.click(); };
   const dash = setupDashboard(document.getElementById("page-dash"), menu, goTab);
   tabHooks.dash = dash.show;
+  const fans = setupFans(document.getElementById("page-fans"), menu);
+  tabHooks.fans = fans.show;
   // Comments tab: your comments first, the auto-reply section below
   tabHooks.schedule = sch.show; tabHooks.comments = () => { com.show(); auto.show(); }; tabHooks.messages = msg.show;
   // 11/12/2026: pull down at the top of a screen to refresh it (iPhone app and Android app - both load this page)
-  pullToRefresh({ schedule: sch.refresh, comments: () => Promise.all([com.refresh(), auto.refresh()]), messages: msg.refresh, dash: dash.refresh });
+  pullToRefresh({ schedule: sch.refresh, comments: () => Promise.all([com.refresh(), auto.refresh()]), messages: msg.refresh, dash: dash.refresh, fans: fans.refresh });
   // opened from a notification: go straight to that tab
   const wantTab = new URLSearchParams(location.search).get("tab");
   if (wantTab) {

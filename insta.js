@@ -207,6 +207,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     <div><b>New post</b><div class="hint">You add everything yourself. Hidden AI tags & logos are removed automatically.</div></div>
     <div class="hint quota" style="width:100%"></div>
   </div>
+  <div class="card ncard"></div>
   <div class="row" style="justify-content:space-between"><b class="ptitle">Posts</b><button class="btn small refresh">Refresh</button></div>
   <div class="plist"></div></div>`;
   const $ = (s) => root.querySelector(s);
@@ -295,7 +296,56 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
   }
   $(".refresh").onclick = list;
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) list(); });
-  return { show: async () => { await profiles.load().catch(() => {}); list(); }, refresh: () => list() };
+  // ---------------------------------------------------------------- 💬 comment for my next post (17/12/2026)
+  // For posts you schedule in Instagram itself: write the comment + the time it should go up (e.g. 7:31 AM).
+  // At that time the helper puts it on your newest post (posted in the hour before - or it waits up to 2 hours).
+  // Instagram doesn't let apps pin: you get a notification + "Pin it" opens the post.
+  const hm = (t) => { const [h, m] = String(t || "").split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+  const nextSlot = () => { const n = new Date(), m = n.getHours() * 60 + n.getMinutes(); return m < 7 * 60 + 31 || m >= 17 * 60 + 1 + 120 ? "07:31" : m < 17 * 60 + 1 ? "17:01" : "07:31"; };
+  let ncData = null;
+  async function ncLoad() {
+    const box = $(".ncard"); let q;
+    try { q = profiles.q(); } catch (e) { box.innerHTML = ""; return; }
+    try { ncData = await api("GET", `/api/nextcomment?${q}`); } catch (e) { box.innerHTML = `<b>💬 Comment for my next post</b><div class="hint">${esc(e.message)}</div>`; return; }
+    ncPaint();
+  }
+  function ncPaint() {
+    const box = $(".ncard"), d = ncData, waiting = d.list.filter((i) => i.status === "waiting" && !i.every), every = d.list.filter((i) => i.every), past = d.list.filter((i) => !i.every && i.status !== "waiting").slice(0, 6);
+    const when = (i) => (i.mode === "time" ? `goes up at <b>${hm(i.time)}</b> on your newest post` : "goes on your <b>next post</b> as soon as it's up");
+    const row = (i) => {
+      const st = i.every ? `🔁 every new post${i.uses && i.uses.length ? ` · used ${i.uses.length}×, last ${fmtDT(i.uses[i.uses.length - 1].at)}` : ""}`
+        : i.status === "waiting" ? `⏳ waiting · ${when(i)}` : i.status === "done" ? `✅ added ${fmtDT(i.doneAt)}` : `⚠️ couldn't add: ${esc(i.error || "")}`;
+      const link = i.status === "done" && i.permalink ? i.permalink : i.every && i.uses && i.uses.length ? i.uses[i.uses.length - 1].permalink : null;
+      return `<div class="ncrow ${i.status}" data-id="${i.id}"><div class="nctext selectable">${esc(i.text)}</div><div class="hint">${st}</div>
+        <div class="row" style="margin:4px 0 0;gap:6px">${link ? `<a class="btn small primary" href="${esc(link)}" target="_blank" rel="noopener">📌 Open post to pin it</a>` : ""}${i.status === "failed" ? `<button class="btn small ncretry">Try on next post</button>` : ""}<button class="btn small ncdel">${i.status === "waiting" || i.every ? "Cancel" : "Remove"}</button></div></div>`;
+    };
+    box.innerHTML = `<div class="row" style="justify-content:space-between;margin:0"><b>💬 Comment for my next post</b><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" class="ncon" ${d.on ? "checked" : ""}> On</label></div>
+      <div class="hint" style="margin:4px 0 8px">For posts you schedule in Instagram: write your comment and the time it should go up. At that time it's added to your newest post (or as soon as the post appears, up to 2 hours later). Instagram doesn't let apps pin - you'll get a notification, then tap <b>📌 Open post to pin it</b>.${info("<p><b>At a time</b> - e.g. <b>7:31 AM</b> for your 7:30 post: at 7:31 the comment goes on your newest post if it went up in the hour before. If it's late, the helper keeps looking for 2 hours.</p><p><b>Next post</b> - on whatever you post next.</p><p><b>Every new post</b> - used again for each new post; if you add several, they take turns (better than the same text every day).</p><p>It never goes on a post from before you saved it, and only one saved comment goes on each post.</p>")}</div>
+      <textarea class="nctxt" rows="3" placeholder="Your comment - e.g. a question to pin"></textarea>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0">
+        <select class="ncmode"><option value="time">At a time</option><option value="next">On my next post</option><option value="every">On every new post</option></select>
+        <input type="time" class="nctime" value="${nextSlot()}"><button class="btn small ncq" data-t="07:31">7:31 AM</button><button class="btn small ncq" data-t="17:01">5:01 PM</button>
+      </div>
+      <div class="row" style="margin:0 0 6px"><button class="btn primary ncsave">Save comment</button><span class="hint ncmsg"></span></div>
+      ${waiting.length ? `<h4 class="fanh">Waiting</h4>${waiting.map(row).join("")}` : ""}
+      ${every.length ? `<h4 class="fanh">On every new post</h4>${every.map(row).join("")}` : ""}
+      ${past.length ? `<h4 class="fanh">Done</h4>${past.map(row).join("")}` : ""}`;
+    const mode = box.querySelector(".ncmode"), time = box.querySelector(".nctime");
+    const sync = () => { const t = mode.value === "time"; time.style.display = t ? "" : "none"; box.querySelectorAll(".ncq").forEach((b) => (b.style.display = t ? "" : "none")); };
+    mode.onchange = sync; sync();
+    box.querySelectorAll(".ncq").forEach((b) => (b.onclick = () => { time.value = b.dataset.t; }));
+    const q = () => profiles.q(), msg = box.querySelector(".ncmsg");
+    box.querySelector(".ncon").onchange = async (e) => { try { ncData = await api("POST", `/api/nextcomment/settings?${q()}`, { on: e.target.checked }); } catch (x) { alert(x.message); } ncPaint(); };
+    box.querySelector(".ncsave").onclick = async () => {
+      const text = box.querySelector(".nctxt").value.trim(), m = mode.value;
+      if (!text) { msg.textContent = "Write the comment first."; return; }
+      try { ncData = await api("POST", `/api/nextcomment?${q()}`, { text, mode: m === "time" ? "time" : "next", time: time.value, every: m === "every" }); ncPaint(); toast(m === "time" ? `Saved ✓ - it goes up at ${hm(time.value)} on your newest post` : "Saved ✓"); }
+      catch (x) { msg.textContent = x.message; }
+    };
+    box.querySelectorAll(".ncdel").forEach((b) => (b.onclick = async () => { const id = b.closest(".ncrow").dataset.id; if (!confirm("Remove this comment from the list? (Nothing changes on Instagram.)")) return; try { ncData = await api("DELETE", `/api/nextcomment/${id}?${q()}`); ncPaint(); } catch (x) { alert(x.message); } }));
+    box.querySelectorAll(".ncretry").forEach((b) => (b.onclick = async () => { const id = b.closest(".ncrow").dataset.id; try { ncData = await api("POST", `/api/nextcomment/${id}?${q()}`, { retry: true }); ncPaint(); } catch (x) { alert(x.message); } }));
+  }
+  return { show: async () => { await profiles.load().catch(() => {}); list(); ncLoad(); }, refresh: () => { list(); ncLoad(); } };
 }
 
 
@@ -1331,6 +1381,60 @@ function followersCard(el, f) {
   render();
 }
 
+// ---------------------------------------------------------------- ⭐ Fans tab (17/12/2026)
+// The helper's own list of everyone who commented, across ALL posts (no Instagram call - opening the tab is free).
+export function setupFans(root, menu) {
+  root.innerHTML = `<div class="who-slot"></div><div class="fbody">
+    <div class="row" style="justify-content:space-between;margin-top:0"><b class="dtitle">⭐ Your fans</b><button class="btn small fref">↻ Refresh</button></div>
+    <div class="hint fwhen" style="margin:-2px 2px 8px"></div>
+    <div class="fcontent"></div></div>`;
+  const $ = (s) => root.querySelector(s);
+  let data = null, filter = "", seq = 0;
+  const badge = (x) => (x.tier === "super" ? "💎" : x.tier === "regular" ? "⭐" : "🙂");
+  const pl = (k) => `${k} post${k === 1 ? "" : "s"}`;
+  const ago = (t) => { const dd = Math.floor((Date.now() - t) / 864e5); return dd <= 0 ? "today" : dd === 1 ? "yesterday" : `${dd} days ago`; };
+  const prof = (u) => `https://www.instagram.com/${encodeURIComponent(u)}/`;
+  const person = (x, sub, i = 0, mx = 0) => `<a class="fanp" href="${prof(x.user)}" target="_blank" rel="noopener" style="--d:${i * 40}ms">
+      <span class="fb">${badge(x)}</span>
+      <span class="fn"><b>@${esc(x.user)}</b><span class="hint">${sub}</span>${mx ? `<span class="ft"><span class="ff" style="--w:${(x.posts / mx) * 100}%"></span></span>` : ""}</span>
+      ${mx ? `<span class="fc">${x.posts}</span>` : ""}</a>`;
+  function paint() {
+    const F = data, box = $(".fcontent");
+    if (!F) { box.innerHTML = `<div class="card"><p class="hint">Loading...</p></div>`; return; }
+    if (!F.built) { box.innerHTML = `<div class="card"><div class="hint">Reading all your posts to find your fans - this takes a few minutes the first time. Pull down or tap Refresh later.</div></div>`; return; }
+    const f = filter.trim().toLowerCase().replace(/^@/, ""), match = (x) => !f || x.user.toLowerCase().includes(f);
+    const top = F.top.filter((x) => x.posts >= 2), mx = Math.max(1, ...top.map((x) => x.posts));
+    const sec = (title, tip, arr, render, empty) => `<div class="card"><div class="ctitle">${title}${tip ? info(tip) : ""}</div><div class="fanlist">${arr.length ? arr.map(render).join("") : `<div class="hint">${empty}</div>`}</div></div>`;
+    box.innerHTML = `<div class="dtiles fantiles">
+        <div class="dtile"><b>${F.superFans}</b><span>💎 super fans</span></div><div class="dtile"><b>${F.regulars}</b><span>⭐ regulars</span></div>
+        <div class="dtile"><b>${F.newThisWeek}</b><span>🆕 new this week</span></div><div class="dtile"><b>${F.asked}</b><span>💌 asked to follow</span></div></div>
+      <div class="hint" style="margin:2px 2px 10px">${F.people.toLocaleString("en-IN")} people commented across ${F.posts} posts. 💎 = 8+ posts, ⭐ = 3+ posts. Tap a name to open their profile.</div>
+      <input class="fsearch" type="search" placeholder="Find someone (username)" value="${esc(filter)}">
+      ${sec("🏆 Top commenters", "<p>Who commented on the most of your posts. Fake / AI / spam people are never counted.</p>", top.filter(match), (x, i) => person(x, `${pl(x.posts)} · last ${ago(x.last)}`, i, mx), f ? "No one with that name in the top list." : "Nobody has commented on 2 or more posts yet.")}
+      <div class="fgrid">
+        ${sec("🆕 New this week", "<p>People who commented on your posts for the first time in the last 7 days.</p>", F.newest.filter(match), (x) => person(x, `first comment ${ago(x.first)}`), "Nobody new this week.")}
+        ${sec("💤 Regulars gone quiet", "<p>Regulars who haven't commented for 2 weeks or more.</p>", F.quiet.filter(match), (x) => person(x, `${pl(x.posts)} · last ${ago(x.last)}`), "Everyone is still around 🙌")}
+      </div>`;
+    const inp = $(".fsearch"); inp.oninput = () => { filter = inp.value; const pos = inp.selectionStart; paint(); const n = $(".fsearch"); n.focus(); n.setSelectionRange(pos, pos); };
+    countUp(box);
+  }
+  async function load() {
+    const c = profiles.current();
+    $(".who-slot").replaceChildren(whoLine(menu));
+    $(".fbody").style.display = c ? "" : "none";
+    if (!c) return;
+    const q = profiles.q(), key = "fans:" + q, my = ++seq, saved = memo.get(key, 365 * 864e5), ref = $(".fref");
+    if (saved && !data) { data = saved.f; paint(); $(".fwhen").textContent = `From ${fmtDT(saved.at)}`; } else if (!data) paint();
+    ref.disabled = true; ref.textContent = "Updating…";
+    try { const f = await api("GET", `/api/auto/fans?${q}`); if (my !== seq) return; data = f; memo.set(key, { f, at: Date.now() }); paint(); $(".fwhen").textContent = `Updated ${fmtDT(Date.now())}`; }
+    catch (e) { if (my === seq && !data) $(".fcontent").innerHTML = `<div class="card"><div class="hint">${esc(e.message)}</div></div>`; }
+    finally { if (my === seq) { ref.disabled = false; ref.textContent = "↻ Refresh"; } }
+  }
+  $(".fref").onclick = () => load();
+  window.addEventListener("profilechange", () => { data = null; if ((root.closest(".page") || root).classList.contains("active")) load(); });
+  return { show: async () => { if (!profiles.list.length) await profiles.load().catch(() => {}); load(); }, refresh: () => load() };
+}
+
 // 17/12/2026: ⭐ regulars / 💎 super fans / 🆕 first comment ever, and 💌 when the reply asks them to follow
 const fanTag = (i) => (i.fan ? `<span class="fantag ${i.fan.tier}">${i.fan.tier === "super" ? `💎 Super fan · ${i.fan.n} posts` : i.fan.tier === "regular" ? `⭐ Regular · ${i.fan.n} posts` : "🆕 First comment ever"}</span> ` : "") + (i.followAsk ? `<span class="fantag ask">💌 asks to follow</span> ` : "");
 const chartBox = (title, sub, c, more = "") => `<div class="cwrap"><div class="ctitle">${title}${more ? info(more) : ""}</div>${sub ? `<div class="hint">${sub}</div>` : ""}<div class="cplot">${c.svg}<div class="ctip" hidden></div></div></div>`;
@@ -1346,7 +1450,6 @@ export function setupDashboard(root, menu, go = () => {}) {
     <div class="card dbot"></div>
     <div class="card dtimes"></div>
     <div class="card daud"></div>
-    <div class="card dfans"></div>
     <div class="card dnext"></div>
   </div>`;
   const $ = (s) => root.querySelector(s), n = (v) => (v == null ? "–" : Number(v).toLocaleString());
@@ -1365,14 +1468,13 @@ export function setupDashboard(root, menu, go = () => {}) {
     const q = profiles.q(), my = ++dseq, key = "dash:" + q, saved = memo.get(key, 365 * 864e5), ref = $(".dref");
     // 14/12/2026 (your rule): opening the dashboard shows the last numbers; Instagram is asked only when you tap Refresh
     if (!fetchNow) {
-      if (saved) { paint(saved); if (saved.ins) paintIns(saved.ins); paintFans(saved.fans); $(".dwhen").textContent = saved.at ? `Numbers from ${fmtDT(saved.at)} - tap Refresh for new ones` : "Tap Refresh for new numbers"; }
+      if (saved) { paint(saved); if (saved.ins) paintIns(saved.ins); $(".dwhen").textContent = saved.at ? `Numbers from ${fmtDT(saved.at)} - tap Refresh for new ones` : "Tap Refresh for new numbers"; }
       else { $(".dtiles").innerHTML = `<p class="hint">Tap <b>Refresh</b> to load your numbers.</p>`; root.querySelectorAll(".dbody > .card").forEach((c) => (c.innerHTML = "")); $(".dwhen").textContent = ""; }
       return;
     }
     if (saved) paint(saved); else $(".dtiles").innerHTML = `<p class="hint">Loading...</p>`;
     ref.disabled = true; ref.textContent = "Updating…";
     const dmsP = api("GET", `/api/dm/threads?limit=25&${q}`).catch(() => null);
-    const fansP = api("GET", `/api/auto/fans?${q}`).catch(() => null);                    // 17/12/2026: ⭐ fans (the helper's own list - no Instagram call)
     const insP = api("GET", `/api/insights/account?fresh=1&${q}`).catch(() => null);      // 14/12/2026: follows/unfollows + audience (slower - fills in by itself)
     if (saved && saved.ins) paintIns(saved.ins);
     const [rep, bt, posts, stat, fol] = await Promise.all([
@@ -1390,7 +1492,6 @@ export function setupDashboard(root, menu, go = () => {}) {
     const same = saved && JSON.stringify({ ...saved, dmsWaiting: 0, ins: 0, at: 0 }) === JSON.stringify({ ...d, dmsWaiting: 0, ins: 0, at: 0 });
     if (!same) paint(d);                       // unchanged -> leave the page as it is (keeps the day you were looking at)
     memo.set(key, d);
-    fansP.then((f) => { if (my !== dseq || !f) return; d.fans = f; memo.set(key, d); paintFans(f); });
     insP.then((ins) => { if (my !== dseq || !ins) return; d.ins = ins; memo.set(key, d); if (!saved || JSON.stringify(saved.ins) !== JSON.stringify(ins)) paintIns(ins); });
     const dms = await dmsP;
     if (my !== dseq || !dms || !dms.data) return;
@@ -1485,27 +1586,6 @@ export function setupDashboard(root, menu, go = () => {}) {
         ${A.gender ? `<div><h4>Gender</h4>${list(A.gender, (k) => g[k] || k)}</div>` : ""}</div>` : `<div class="hint">Instagram shares audience details once an account has enough followers.</div>`}
       ${online}`;
     countUp($(".dgrow"));
-  }
-  function paintFans(F) {
-    const el = $(".dfans"); if (!el) return;
-    if (!F) { el.innerHTML = ""; return; }
-    const head = `<div class="ctitle">⭐ Your fans${info("<p>Everyone who commented on your posts, remembered across ALL posts.</p><p><b>⭐ Regular</b> - commented on 3 or more different posts. <b>💎 Super fan</b> - 8 or more.</p><p>Their cards in Needs OK are marked, and Gemma answers them like someone you know. People hidden for fake / AI / spam are never counted.</p>")}</div>`;
-    if (!F.built) { el.innerHTML = `${head}<div class="hint">Reading all your posts to find your fans - this takes a few minutes the first time. Tap Refresh again later.</div>`; return; }
-    const ago = (t) => { const dd = Math.floor((Date.now() - t) / 864e5); return dd <= 0 ? "today" : dd === 1 ? "yesterday" : `${dd} days ago`; };
-    const badge = (x) => (x.tier === "super" ? "💎" : x.tier === "regular" ? "⭐" : "");
-    const pl = (k) => `${k} post${k === 1 ? "" : "s"}`, topList = F.top.filter((x) => x.posts >= 2).slice(0, 12);
-    const mx = Math.max(1, ...topList.map((x) => x.posts));
-    const bars = topList.length ? topList.map((x, i) => `<div class="hbar"><span>${badge(x)} @${esc(x.user)}</span><div class="t"><div class="f" style="--w:${(x.posts / mx) * 100}%;--d:${i * 50}ms"></div></div><span class="v">${pl(x.posts)}</span></div>`).join("") : `<div class="hint">Nobody has commented on 2 or more posts yet.</div>`;
-    const people = (arr, f) => arr.length ? arr.map((x) => `<div class="fanrow"><a href="https://www.instagram.com/${encodeURIComponent(x.user)}/" target="_blank" rel="noopener">${badge(x)} @${esc(x.user)}</a><span class="hint">${f(x)}</span></div>`).join("") : `<div class="hint">Nobody yet.</div>`;
-    el.innerHTML = `${head}
-      <div class="dtiles fantiles">${tile(F.superFans, "💎 super fans")}${tile(F.regulars, "⭐ regulars")}${tile(F.newThisWeek, "🆕 new this week")}${tile(F.asked, "💌 asked to follow")}</div>
-      <h4 class="fanh">Top commenters</h4>${bars}
-      <div class="agrid">
-        <div><h4>🆕 New this week</h4>${people(F.newest, (x) => `first comment ${ago(x.first)}`)}</div>
-        <div><h4>💤 Regulars gone quiet (2+ weeks)</h4>${people(F.quiet, (x) => `${pl(x.posts)} · last ${ago(x.last)}`)}</div>
-      </div>
-      <div class="hint" style="margin-top:8px">${F.people.toLocaleString("en-IN")} people commented across ${F.posts} posts.</div>`;
-    countUp(el);
   }
   $(".dref").onclick = () => load(true);
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) load(); });
