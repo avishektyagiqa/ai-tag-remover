@@ -1118,7 +1118,14 @@ export function setupAuto(root, menu) {
           b(".undo", async () => { if (!confirm("Delete this reply from Instagram?")) return; await op("undo"); done("Reply deleted ✓"); });
           b(".unhide", async () => { await op("unhide"); done("Unhidden ✓"); });
           // 18/12/2026: they already follow you -> the follow line comes out of the reply
-          b(".nofol", async () => { const r = await op("nofollow"); el.querySelector(".rtext").value = r.item.reply; el.querySelectorAll(".fantag.ask,.nofol").forEach((x) => x.remove()); if (it) { it.followAsk = null; it.reply = r.item.reply; } pop(el); });
+          b(".nofol", async () => {
+            const ask = it && it.followAsk, r = await op("nofollow"), cut = (x) => (ask ? String(x).replace(" " + ask, "").replace(ask, "").trim() : String(x));
+            el.querySelector(".rtext").value = cut(el.querySelector(".rtext").value);
+            el.querySelectorAll(".altbtn").forEach((x) => (x.textContent = cut(x.textContent)));   // the ideas lose the follow line too
+            if (it) { it.followAsk = null; it.reply = r.item.reply; it.alts = r.item.alts; it.ruleReply = r.item.ruleReply; }
+            const sb = el.querySelector(".simple"); if (sb && r.item.ruleReply) sb.textContent = "Simple: " + String(r.item.ruleReply).replace(/^@[\w.]+\s*/, "").slice(0, 24);
+            el.querySelectorAll(".fantag.ask,.nofol").forEach((x) => x.remove()); pop(el);
+          });
           b(".rm-btn", async () => { await op("remove"); await slideOut(el); el.remove(); status(); if (!root.querySelector(".aitem")) load(); });           // list only, the reply stays on Instagram
           const it = items.find((x) => String(x.id) === String(id));
           b(".aiagain", async () => {                                 // a fresh Gemma idea (nothing is posted)
