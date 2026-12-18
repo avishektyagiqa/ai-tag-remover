@@ -1117,7 +1117,7 @@ export function setupAuto(root, menu) {
         appear($(".alist").querySelectorAll(".aitem:not([data-on])"));
         $(".alist").querySelectorAll(".aitem:not([data-on])").forEach((el) => {
           el.dataset.on = 1;
-          const id = el.dataset.id, op = (name, body) => api("POST", `/api/auto/items/${id}/${name}?${profiles.q()}`, body);
+          const id = el.dataset.id, op = (name, body) => inLine(() => api("POST", `/api/auto/items/${id}/${name}?${profiles.q()}`, body));
           const done = (msg) => { pop(el); el.style.transition = "opacity .3s"; el.style.opacity = 0.45; el.querySelectorAll("button,textarea").forEach((b) => (b.disabled = true)); el.insertAdjacentHTML("beforeend", `<div class="hint">${msg}</div>`); status(); };
           const b = (sel, fn) => { const x = el.querySelector(sel); if (x) x.onclick = async () => { try { await fn(); } catch (e) { alert(e.message); } }; };
           // 10/12/2026: ✓ / ✗ - the card flies into the Planned / Skipped tab at once and the counts move with it.
@@ -1474,6 +1474,19 @@ export function setupFans(root, menu) {
 // 18/12/2026: the card's tag says which AI wrote it (old cards said "Gemma" for every model)
 const AI_SHORT = { "Gemma 4 26B": "Gemma", "Llama 3.1 8B": "Llama 8B", "Qwen 3.8 27B": "Qwen", "GLM 4.7 Flash": "GLM", "Llama 3.3 70B": "Llama 70B", "Llama 4 Scout": "Llama Scout", "Mistral Small 3.1": "Mistral", "GPT-OSS 120B": "GO · GPT-OSS" };
 const aiTag = (name) => (/:/.test(String(name)) ? "💻 Laptop AI" : "🤖 " + esc(AI_SHORT[name] || String(name)));
+// 18/12/2026: card taps go to the helper ONE AT A TIME (approving 10 cards fast used to send 10 at once - they
+// queued for the helper's lock and the last ones gave up "busy", so those cards jumped back to Needs OK).
+// "Busy" is also retried quietly for up to ~2 minutes before the card comes back with the message.
+let lineTail = Promise.resolve();
+function inLine(fn) {
+  const run = async () => {
+    for (let k = 0; ; k++) {
+      try { return await fn(); }
+      catch (e) { if (!/busy/i.test(e.message) || k >= 5) throw e; await new Promise((r) => setTimeout(r, 4000 + k * 3000)); }
+    }
+  };
+  const p = lineTail.then(run, run); lineTail = p.catch(() => {}); return p;
+}
 function flash(t) { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 3000); }
 // 18/12/2026: 🤖 who writes the replies + every free limit in one place
 function aiBox(st, s) {
