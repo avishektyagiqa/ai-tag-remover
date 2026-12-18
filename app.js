@@ -262,9 +262,12 @@ function setupPage(kind) {
   const root = document.getElementById("page-" + kind);
   root.appendChild(document.getElementById("tpl").content.cloneNode(true));
   const $ = (s) => root.querySelector(s), max = LIMIT[kind];
-  $(".sub").textContent = kind === "images"
+  // 19/12/2026: one short line here; the full explanation is in "How it works" (ⓘ)
+  const about = kind === "images"
     ? "Removes hidden AI tags (C2PA, EXIF, XMP, IPTC, generator names). JPG, PNG, WebP - up to 20."
     : "Removes hidden AI tags and metadata. Without a logo the video is copied with no quality loss. Up to 5.";
+  $(".sub").textContent = kind === "images" ? "JPG · PNG · WebP · up to 20" : "Up to 5 videos";
+  setTimeout(() => { const pop = root.querySelector(".howto .ipop"); if (pop) pop.insertAdjacentHTML("afterbegin", `<p><b>${about}</b></p>`); });
   $(".pick").textContent = kind === "images" ? "Choose photos" : "Choose videos";
   if (kind === "images") {           // 08/12/2026: HD upscaler for photos
     $(".upscale").innerHTML = `<option value="1">Off (original)</option><option value="ig">Instagram HD (1080 px wide)</option><option value="1.5">1.5x HD</option><option value="2">2x HD</option><option value="4">4x HD (small photos)</option><option value="aiig">✨ AI Instagram HD (1080 px)</option><option value="ai2">✨ AI 2x (sharpest, slower)</option><option value="ai4">✨ AI 4x (small photos)</option>`;
@@ -523,7 +526,7 @@ function setupPage(kind) {
 }
 
 // ---------------------------------------------------------------- version + automatic updates (home-screen app)
-export const APP_VERSION = "76";
+export const APP_VERSION = "77";
 window.AITR_VERSION = APP_VERSION;
 document.querySelectorAll(".appver").forEach((e) => (e.textContent = `App version ${APP_VERSION}`));
 // Android app (APK 2+): its screens load from the same website as the iPhone app, so it updates by itself too.

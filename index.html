@@ -638,6 +638,50 @@
   .cl2 .opts select { max-width:100%; width:100%; font-size:12.5px; padding:7px 6px; }
   .cl2 .clcol:has(.cards > *) .opts label, .cl2 .clcol:has(.results > *) .opts label { flex-direction:row; align-items:center; }
   .cl2 .clcol:has(.cards > *) .opts select, .cl2 .clcol:has(.results > *) .opts select { width:auto; max-width:62%; }
+  /* ===== 19/12/2026: cleaner look (A: comments first, B: one design everywhere) ===== */
+  /* one spacing / tap-size system */
+  .btn.small { min-height:38px; padding:8px 13px; }
+  .row { gap:8px; }
+  .card .hint + .hint { margin-top:2px; }
+  .btn.ghost { background:transparent; border:1px solid rgba(255,255,255,.12); }
+  body.noscroll { overflow:hidden; }
+  /* slim status bar at the top of Comments */
+  .abar { width:100%; display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; text-align:left; padding:11px 14px; margin:0 0 10px; border-radius:16px; border:1px solid rgba(255,255,255,.08);
+    background:linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.025)); color:inherit; font:inherit; font-size:13px; cursor:pointer; }
+  .abar .abt { flex:1; min-width:0; overflow-wrap:anywhere; } .abar .abgo { font-size:16px; opacity:.85; }
+  .abar .abwarn, .abar .abfast { flex-basis:100%; font-size:12px; } .abar .abwarn { color:var(--bad,#ff6b6b); } .abar .abfast { color:#ffd27a; }
+  .adot { width:9px; height:9px; border-radius:50%; flex:none; background:#777; } .adot.on { background:#34c759; box-shadow:0 0 0 4px rgba(52,199,89,.15); } .adot.pause { background:#ffb020; }
+  /* bottom sheet */
+  .asheet { position:fixed; inset:0; z-index:40; pointer-events:none; }
+  .asheet .sheetbg { position:absolute; inset:0; background:rgba(0,0,0,.55); opacity:0; transition:opacity .25s; }
+  .asheet .sheetbox { position:absolute; left:0; right:0; bottom:0; max-height:86vh; overflow-y:auto; overscroll-behavior:contain; max-width:640px; margin:0 auto;
+    background:#12141d; border-radius:22px 22px 0 0; border:1px solid rgba(255,255,255,.08); border-bottom:0; padding:0 16px calc(env(safe-area-inset-bottom) + 20px);
+    transform:translateY(105%); transition:transform .3s cubic-bezier(.2,.8,.2,1); }
+  .asheet.open { pointer-events:auto; } .asheet.open .sheetbg { opacity:1; } .asheet.open .sheetbox { transform:none; }
+  .sheethead { position:sticky; top:0; z-index:1; display:flex; align-items:center; justify-content:space-between; padding:18px 0 10px; background:#12141d; }
+  .sheethead .grab { position:absolute; left:50%; top:7px; width:40px; height:4px; margin-left:-20px; border-radius:4px; background:rgba(255,255,255,.25); }
+  .sheetx { width:36px; height:36px; border-radius:50%; border:0; background:rgba(255,255,255,.08); color:inherit; font-size:15px; cursor:pointer; }
+  /* the list tabs stay at the top while you scroll */
+  #page-comments .segs, #page-auto .segs, .abody .segs { position:sticky; top:calc(env(safe-area-inset-top) + var(--top-h)); z-index:8; margin:0 -16px 8px; padding:8px 16px 6px;
+    background:linear-gradient(180deg, rgba(5,6,11,.96) 70%, rgba(5,6,11,0)); }
+  /* shorter cards: extra ideas folded away */
+  details.more { margin:8px 0 0; display:block; text-align:left; } details.more > summary { list-style:none; display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:var(--muted); cursor:pointer; padding:6px 10px; border-radius:999px; background:rgba(255,255,255,.05); }
+  details.more > summary::-webkit-details-marker { display:none; } details.more .arr { transition:transform .2s; } details.more[open] .arr { transform:rotate(180deg); }
+  details.more[open] > summary { margin-bottom:4px; }
+  .row.acts { margin-top:10px; } .row.acts .btn { flex:1; min-height:44px; padding:10px 12px; font-size:14.5px; } .row.acts .btn.ghost { flex:0 0 auto; }
+  /* swipe hint */
+  .aitem { touch-action:pan-y; position:relative; }
+  .aitem.swr { box-shadow:inset 6px 0 0 #34c759, 0 0 0 1px rgba(52,199,89,.5); } .aitem.swl { box-shadow:inset -6px 0 0 #ff6b6b, 0 0 0 1px rgba(255,107,107,.5); }
+  .aitem.swr::after, .aitem.swl::after { position:absolute; top:12px; font-size:13px; font-weight:700; padding:4px 10px; border-radius:999px; }
+  .aitem.swr::after { content:"✓ Approve"; left:12px; background:#34c759; color:#04120a; } .aitem.swl::after { content:"✗ Skip"; right:12px; background:#ff6b6b; color:#1a0505; }
+  /* loading placeholders + empty screens */
+  .skel { display:block; height:12px; margin:8px 0; border-radius:6px; background:linear-gradient(90deg, rgba(255,255,255,.05), rgba(255,255,255,.12), rgba(255,255,255,.05)); background-size:200% 100%; animation:skel 1.2s linear infinite; }
+  .abar .skel { margin:2px 0; } .skelcard { padding:16px; } .skelcard .skel:first-child { height:14px; }
+  @keyframes skel { from { background-position:200% 0; } to { background-position:-200% 0; } }
+  .emptybox { text-align:center; padding:34px 16px; color:var(--muted); font-size:14px; } .emptybox .eic { font-size:40px; margin-bottom:8px; animation:fadeup .4s ease-out; }
+  .loadline { display:flex; align-items:center; gap:8px; justify-content:center; } .spin { width:14px; height:14px; border-radius:50%; border:2px solid rgba(255,255,255,.2); border-top-color:var(--accent2,#22d3ee); animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .skel, .spin, .emptybox .eic { animation:none !important; } .asheet .sheetbox, .asheet .sheetbg { transition:none; } }
 </style>
 </head>
 <body>

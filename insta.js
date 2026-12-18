@@ -184,6 +184,8 @@ async function prepare(file) {
 
 const whoLine = (menu) => {
   const c = profiles.current();
+  // 19/12/2026: the profile button at the top already shows @you and switches - this row only appears when something needs you
+  if (c && !profiles.error) { const none = document.createElement("div"); none.className = "who-none"; return none; }
   const el = document.createElement("div"); el.className = "card who";
   el.innerHTML = (c ? `<div style="display:flex;align-items:center;gap:10px">${avatar(c, 34)}<div style="flex:1">Working on <b>@${esc(c.username)}</b></div><button class="btn small sw">Switch</button></div>`
     : profiles.error ? `<div>Can't reach your helper right now.</div>` : `<div>No Instagram profile yet.</div><button class="btn primary sw" style="width:100%;margin-top:8px">+ Add profile</button>`)
@@ -375,15 +377,22 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
 // load(cursor) -> { items, next }   (cursor is null for the first page)
 // add(items)   -> puts them on screen, returns how many were shown (filters may hide some)
 // top: true    -> older items appear ABOVE (chat), loaded when you scroll up
-function pager(list, load, add, { empty = "Nothing here.", top = false, more: label = "Load more", auto = true } = {}) {
+// 19/12/2026: grey placeholder cards while the first page loads, and a friendly empty screen
+const SKELETON = `<div class="skelcards">${'<div class="card skelcard"><span class="skel" style="width:40%"></span><span class="skel"></span><span class="skel" style="width:75%"></span></div>'.repeat(3)}</div>`;
+function emptyBox(t) {
+  if (!t) return "";
+  const icon = (String(t).match(/\p{Extended_Pictographic}/u) || [])[0] || "✨", words = String(t).replace(/\s*\p{Extended_Pictographic}\uFE0F?/gu, "").trim();
+  return `<div class="emptybox"><div class="eic">${icon}</div><div>${esc(words)}</div></div>`;
+}
+export function pager(list, load, add, { empty = "Nothing here.", top = false, more: label = "Load more", auto = true } = {}) {
   const tail = document.createElement("div"); tail.className = "more";
   top ? list.before(tail) : list.after(tail);
   let next = null, first = true, busy = false, done = false, shown = 0, alive = true;
   const near = () => { if (!tail.offsetParent) return false; const r = tail.getBoundingClientRect(); return r.top < innerHeight + 120 && r.bottom > -120; };
-  const idle = () => { tail.innerHTML = done ? (shown ? "" : `<p class="hint">${esc(typeof empty === "function" ? empty() : empty)}</p>`) : `<button class="btn small more-btn">${esc(label)}</button>`; const b = tail.querySelector(".more-btn"); if (b) b.onclick = go; };
+  const idle = () => { tail.innerHTML = done ? (shown ? "" : emptyBox(typeof empty === "function" ? empty() : empty)) : `<button class="btn small more-btn">${esc(label)}</button>`; const b = tail.querySelector(".more-btn"); if (b) b.onclick = go; };
   async function go() {
     if (busy || done || !alive) return;
-    busy = true; tail.innerHTML = `<p class="hint">Loading...</p>`;
+    busy = true; tail.innerHTML = first && !top ? SKELETON : `<p class="hint loadline"><span class="spin"></span> Loading…</p>`;
     try {
       const r = await load(first ? null : next);
       if (!alive) return;
@@ -455,8 +464,8 @@ function styleCard(root) {
 export function setupComments(root, menu) {
   root.innerHTML = `<div class="who-slot"></div>
   <div class="cbody">
-  <div class="card style-card"><b>Your reply style</b><div class="hint style-sum" style="margin:4px 0 8px"></div>
-    <button class="btn small learn">Learn my style</button> <span class="hint learn-msg"></span></div>
+  <div class="card style-card"><div class="row" style="margin:0;align-items:center;justify-content:space-between"><span><b>Your reply style</b> <details class="info"><summary aria-label="More info" title="More info">i</summary><div class="ipop style-sum"></div></details></span>
+    <button class="btn small learn">Learn my style</button></div><span class="hint learn-msg"></span></div>
   <div class="feed-wrap">
     <div class="row" style="justify-content:space-between"><b>Recent posts</b><button class="btn small refresh">↻ Refresh</button></div>
     <div class="hint rmsg" style="margin:-4px 2px 8px"></div>
@@ -888,7 +897,10 @@ async function pushOff() {
 export function setupAuto(root, menu) {
   root.innerHTML = `<div class="who-slot"></div>
   <div class="abody">
-    <div class="card astatus"><p class="hint">Loading...</p></div>
+    <button class="abar" aria-label="Comment settings"><span class="skel" style="width:70%"></span></button>
+    <div class="asheet" aria-hidden="true"><div class="sheetbg"></div><div class="sheetbox" role="dialog" aria-label="Comment settings">
+      <div class="sheethead"><span class="grab"></span><b>⚙️ Comment settings</b><button class="sheetx" aria-label="Close">✕</button></div>
+      <div class="astatus"><p class="hint">Loading...</p></div></div></div>
     <div class="segs">
       <button data-tab="pinned">📌 Pinned<span class="n pinn"></span></button>
       <button data-tab="review" class="on">Needs OK<span class="n"></span></button>
@@ -911,6 +923,14 @@ export function setupAuto(root, menu) {
     skipped: "Not replied: rude, only tagging friends, people already answered on that post, extra comments from the same person, or skipped by you. You can still reply to one with ✓. Cleared every night at 11:30 PM (they are never answered later by themselves).",
   };
   const when = (t) => (t ? fmtDT(t) : "");
+  const moreOpen = new Set();               // "More ideas" you opened stay open when the list redraws
+  // 19/12/2026: the settings live in a sheet that slides up from the bottom - the list of cards starts at the top
+  const sheet = $(".asheet"), openSheet = (on) => { sheet.classList.toggle("open", on); sheet.setAttribute("aria-hidden", on ? "false" : "true"); document.body.classList.toggle("noscroll", on); };
+  $(".abar").onclick = () => openSheet(true);
+  $(".sheetx").onclick = $(".sheetbg").onclick = () => openSheet(false);
+  { let y0 = null; const head = $(".sheethead");                     // drag the top of the sheet down to close it
+    head.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
+    head.addEventListener("touchmove", (e) => { if (y0 != null && e.touches[0].clientY - y0 > 70) { y0 = null; openSheet(false); } }, { passive: true }); }
 
   async function status() {
     const c = profiles.current();
@@ -938,6 +958,10 @@ export function setupAuto(root, menu) {
         <div class="row nrow">${localStorage.getItem("aitr.pushId") ? `<span class="hint">🔔 Notifications on</span><button class="btn small ntest">Send test</button><button class="btn small noff">Turn off</button>` : `<button class="btn small non">🔔 Turn on notifications</button>`}</div>
         <div class="hint amsg"></div>`;
       for (const [k, v] of Object.entries(st.counts)) { const b = root.querySelector(`.segs [data-tab="${k}"] .n`); if (b) b.textContent = v ? ` ${v}` : ""; }
+      { const A = st.ai, cur = A && (A.models || []).find((m) => m.key === A.model), nn = (v) => Number(v || 0).toLocaleString("en-IN");
+        const dot = !on ? "off" : st.paused ? "pause" : "on", who = !A ? "" : A.using === "lp" ? "💻 Laptop" : A.using === "hl" ? "🧩 Helper" : A.using === "wait" ? "⏸️ AI waiting" : `☁️ ${esc(AI_SHORT[cur ? cur.name : ""] || (cur ? cur.name : "Cloud"))}`;
+        $(".abar").innerHTML = `<span class="adot ${dot}"></span><span class="abt"><b>Auto ${on ? (st.paused ? "paused" : "ON") : "OFF"}</b> · ${st.today}/${s.perDay} today · ${who}${A ? ` · ${nn(A.cloudLeft)} credits` : ""}</span><span class="abgo">⚙️</span>
+          ${st.lastError ? `<span class="abwarn">⚠️ ${esc(st.lastError.message).slice(0, 80)}</span>` : on && st.fast && st.latest ? `<span class="abfast">⚡ Fast mode for your new post</span>` : ""}`; }
       $(".ena").onchange = async (e) => {
         const want = e.target.checked;
         if (want && !confirm(`Turn auto-reply ON?\n\nFrom 7:45 AM to 11 PM the app will reply to comments on your posts by itself (max ${s.perRun} per hour, ${s.perDay} per day), and hide comments that mention AI or are spam. Items in "Needs OK" still wait for you.`)) { e.target.checked = false; return; }
@@ -986,16 +1010,18 @@ export function setupAuto(root, menu) {
         <div class="selectable">${fanTag(i)}${i.conv ? `<span class="convtag">🗨️ round ${i.round || 2}/3</span> ` : i.ownThread ? `<span class="convtag">📌 reply to YOUR comment</span> ` : i.thread ? `<span class="convtag">↩️ in @${esc(i.thread)}'s thread</span> ` : i.parent ? `<span class="convtag">↩️ reply in a thread</span> ` : ""}${ctext(i.text, i.permalink, i.user, i.at)}</div>
         ${i.langName && i.en ? `<div class="trbox"><div class="trh">🌐 Translation · ${esc(i.langName)} → English</div><span class="selectable">${esc(i.en)}</span></div>` : ""}
         <div class="hint">${esc(String(i.reason || "").replace(/Gemma(?=.s suggestion)/, i.ai && !/:/.test(i.ai) ? (AI_SHORT[i.ai] || i.ai) : i.ai ? "Laptop AI" : "Gemma"))}${i.lang === "hinglish" ? " · Hinglish" : ""}${i.others ? ` · +${i.others} other comment${i.others > 1 ? "s" : ""} from this person (skipped)` : ""}${i.held ? " · used if you skip their chosen one" : ""}${i.error ? ` · <span style="color:var(--bad)">${esc(i.error)}</span>` : ""}</div></div></div>`;
-    const open = i.permalink ? `<a class="btn small" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener">Post</a>` : "";
+    const open = i.permalink ? `<a class="btn small ghost" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener" title="Open the post on Instagram">↗ Open</a>` : "";
     let body = "";
     if (i.action === "review" || ((i.action === "skipped" || i.action === "rejected") && tab === "skipped")) {
       body = `${i.langPending && !(st && st.aiOut) ? `<div class="hint aiwait">🌐 Checking the language… <button class="btn small refresh">↻ Refresh</button></div>` : (i.aiPending || i.langPending) && st && st.aiOut ? `<div class="hint aiwait" style="color:var(--warn)">${st.ai && st.ai.using === "hl" ? "🧩 HL (helper only) - this is the helper's reply. Edit it or ✓." : st.ai && st.ai.mode === "lp" ? "💻 LP is chosen but the laptop AI isn't running - double-click “Start laptop AI” on the laptop. The helper's reply is in the box below - edit it or ✓." : "☁️ Cloud Gemma's free credits are used up until 5:30 AM (choose LP to use your laptop). The helper's reply is in the box below - edit it or ✓."}</div>` : i.aiPending ? `<div class="hint aiwait">🤖 Gemma is writing a reply${i.langName ? ` in ${esc(i.langName)}` : ""}… <button class="btn small refresh">↻ Refresh</button></div>` : i.aiErr && !i.ai ? `<div class="hint" style="color:var(--warn)">🤖 Gemma couldn't write this one (${esc(i.aiErr.slice(0, 90))}) - tap 🤖 Another idea to try again.</div>` : ""}${i.langName ? `<div class="trh lbl">💬 Reply in ${esc(i.langName)} - this is what gets posted</div>` : ""}<textarea class="inp rtext" rows="2">${esc(i.reply || "")}</textarea>
         ${i.langName && i.action === "review" ? `<div class="trbox enbox"><div class="trh">✏️ The same reply in English - change it here, then tap Translate</div>
           <textarea class="inp entext" rows="2" placeholder="Write your reply in English…">${esc(i.means && !i.aiPending ? String(i.means).replace(/^@[\w.]+\s*/, "") : "")}</textarea>
           <div class="row"><button class="btn small trans">🌐 Translate to ${esc(i.langName)}</button></div><div class="hint means"></div></div>` : ""}
+        ${i.action === "review" || (i.ai && (i.alts || []).length) ? `<details class="more"${moreOpen.has(String(i.id)) ? " open" : ""}><summary>💡 More ideas${(i.alts || []).length ? ` · ${(i.alts || []).length}` : ""}<span class="arr">▾</span></summary>
         ${i.action === "review" ? `<div class="row"><button class="btn small aiagain">🤖 Another idea</button>${i.ruleReply && i.ruleReply !== i.reply ? `<button class="btn small simple">Simple: ${esc(String(i.ruleReply).replace(/^@[\w.]+\s*/, "").slice(0, 24))}</button>` : ""}</div>
         ${!i.aiPending && !i.aiAsk && !i.langName && i.ai ? `<div class="alts">${(i.alts || []).length ? `<div class="trh">💡 Or tap one of these:</div>${i.alts.map((a) => `<button class="altbtn">${esc(String(a).replace(/^@[\w.]+\s*/, ""))}</button>`).join("")}` : i.altsPending ? `<div class="hint aiwait">💡 Gemma is writing 1 more idea… <button class="btn small refresh">↻ Refresh</button></div>` : ""}</div>` : ""}` : ""}
-        <div class="row"><button class="btn small primary ok">✓ Approve</button>${i.action === "review" ? `<button class="btn small no">✗ Skip</button>` : ""}${open}</div>`;
+        </details>` : ""}
+        <div class="row acts"><button class="btn primary ok">✓ Approve</button>${i.action === "review" ? `<button class="btn no">✗ Skip</button>` : ""}${open}</div>`;
     } else if (i.action === "planned" || i.action === "hide-planned") {
       body = i.action === "hide-planned" ? `<div class="reply-line">🙈 Will be hidden (mentions AI)</div>` : `<div class="reply-line">↳ ${esc(i.reply)}</div>`;
       body += `<div class="row"><button class="btn small now">${i.action === "hide-planned" ? "Hide now" : "Post now"}</button><button class="btn small no">✗ Cancel</button>${open}</div>`;
@@ -1120,6 +1146,27 @@ export function setupAuto(root, menu) {
           const id = el.dataset.id, op = (name, body) => inLine(() => api("POST", `/api/auto/items/${id}/${name}?${profiles.q()}`, body));
           const done = (msg) => { pop(el); el.style.transition = "opacity .3s"; el.style.opacity = 0.45; el.querySelectorAll("button,textarea").forEach((b) => (b.disabled = true)); el.insertAdjacentHTML("beforeend", `<div class="hint">${msg}</div>`); status(); };
           const b = (sel, fn) => { const x = el.querySelector(sel); if (x) x.onclick = async () => { try { await fn(); } catch (e) { alert(e.message); } }; };
+          { const m = el.querySelector("details.more"); if (m) m.ontoggle = () => (m.open ? moreOpen.add(id) : moreOpen.delete(id)); }
+          // 19/12/2026: swipe a Needs OK card right = ✓ Approve, left = ✗ Skip (the buttons still work the same)
+          if (el.querySelector(".acts .ok") && el.querySelector(".acts .no") && !still()) {
+            let x0 = null, y0 = 0, dx = 0, sideways = false;
+            const skip = (t) => t.closest("textarea, input, select, button, a, details, .selectable, .convh");
+            el.addEventListener("touchstart", (e) => { if (skip(e.target) || e.touches.length > 1) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; sideways = false; }, { passive: true });
+            el.addEventListener("touchmove", (e) => {
+              if (x0 == null) return;
+              const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+              if (!sideways) { if (Math.abs(my) > 12) { x0 = null; return; } if (Math.abs(mx) > 14) sideways = true; else return; }
+              dx = mx; el.style.transition = "none"; el.style.transform = `translateX(${dx}px) rotate(${dx / 60}deg)`;
+              el.classList.toggle("swr", dx > 40); el.classList.toggle("swl", dx < -40);
+            }, { passive: true });
+            const end = () => {
+              if (x0 == null) return; x0 = null;
+              const go = dx > 110 ? ".ok" : dx < -110 ? ".no" : null;
+              el.style.transition = "transform .2s ease"; el.style.transform = ""; el.classList.remove("swr", "swl");
+              if (go) { if (navigator.vibrate) navigator.vibrate(12); setTimeout(() => el.querySelector(".acts " + go).click(), 60); }
+            };
+            el.addEventListener("touchend", end); el.addEventListener("touchcancel", end);
+          }
           // 10/12/2026: ✓ / ✗ - the card flies into the Planned / Skipped tab at once and the counts move with it.
           // If the helper says no, it comes back in its place with the reason.
           const quick = async (dest, call) => {
