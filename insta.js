@@ -307,7 +307,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
   const dayFor = (t) => { const [h, m] = t.split(":").map(Number), d = new Date(); if (d.getHours() * 60 + d.getMinutes() > h * 60 + m) d.setDate(d.getDate() + 1); return ymd(d); };
   const dmy = (x) => x.split("-").reverse().join("/");
   const dayName = (x) => { const t = ymd(new Date()), n = new Date(); n.setDate(n.getDate() + 1); return x === t ? "today" : x === ymd(n) ? "tomorrow" : dmy(x); };
-  let ncData = null;
+  let ncData = null, ncLast = null;
   async function ncLoad() {
     const box = $(".ncard"); let q;
     try { q = profiles.q(); } catch (e) { box.innerHTML = ""; return; }
@@ -324,28 +324,44 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
       return `<div class="ncrow ${i.status}" data-id="${i.id}"><div class="nctext selectable">${esc(i.text)}</div><div class="hint">${st}</div>
         <div class="row" style="margin:4px 0 0;gap:6px">${link ? `<a class="btn small primary" href="${esc(link)}" target="_blank" rel="noopener">📌 Open post to pin it</a>` : ""}${i.status === "failed" ? `<button class="btn small ncretry">Try on next post</button>` : ""}<button class="btn small ncdel">${i.status === "waiting" || i.every ? "Cancel" : "Remove"}</button></div></div>`;
     };
-    box.innerHTML = `<div class="row" style="justify-content:space-between;margin:0"><b>💬 Comment for my next post</b><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" class="ncon" ${d.on ? "checked" : ""}> On</label></div>
-      <div class="hint" style="margin:4px 0 8px">For posts you schedule in Instagram: write your comment and the time it should go up. At that time it's added to your newest post (or as soon as the post appears, up to 2 hours later). Instagram doesn't let apps pin - you'll get a notification, then tap <b>📌 Open post to pin it</b>.${info("<p><b>At a time</b> - pick the day and the time, e.g. <b>tomorrow 7:31 AM</b> for tomorrow's 7:30 post (leave the date empty = the next one, any day): at 7:31 the comment goes on your newest post if it went up in the hour before. If it's late, the helper keeps looking for 2 hours.</p><p><b>Next post</b> - on whatever you post next.</p><p><b>Every new post</b> - used again for each new post; if you add several, they take turns (better than the same text every day).</p><p>It never goes on a post from before you saved it, and only one saved comment goes on each post.</p>")}</div>
+    box.innerHTML = `<div class="row" style="justify-content:space-between;margin:0"><b>💬 Comment for my next post ${info("<p>For posts you schedule in Instagram: write your comment and the time it should go up. At that time it's added to your newest post (or as soon as the post appears, up to 2 hours later).</p><p>Instagram doesn't let apps pin - you'll get a notification, then tap <b>📌 Open post to pin it</b>.</p><p><b>At a time</b> - pick the day and the time, e.g. <b>tomorrow 7:31 AM</b> for tomorrow's 7:30 post (leave the date empty = the next one, any day): at 7:31 the comment goes on your newest post if it went up in the hour before. If it's late, the helper keeps looking for 2 hours.</p><p><b>Next post</b> - on whatever you post next.</p><p><b>Every new post</b> - used again for each new post; if you add several, they take turns (better than the same text every day).</p><p>It never goes on a post from before you saved it, and only one saved comment goes on each post.</p>")}</b><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" class="ncon" ${d.on ? "checked" : ""}> On</label></div>
+      <div style="height:6px"></div>
       <textarea class="nctxt" rows="3" placeholder="Your comment - e.g. a question to pin"></textarea>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0">
         <select class="ncmode"><option value="time">At a time</option><option value="next">On my next post</option><option value="every">On every new post</option></select>
         <input type="time" class="nctime" value="${nextSlot()}"><input type="date" class="ncdate" value="${dayFor(nextSlot())}" min="${ymd(new Date())}"><button class="btn small ncq" data-t="07:31">7:31 AM</button><button class="btn small ncq" data-t="17:01">5:01 PM</button>
       </div>
-      <div class="row" style="margin:0 0 6px"><button class="btn primary ncsave">Save comment</button><span class="hint ncmsg"></span></div>
+      <div class="ncpick"></div>
+      <div class="row" style="margin:0 0 6px"><button class="btn primary ncsave">Save comment</button></div><div class="ncmsg"></div>
       ${waiting.length ? `<h4 class="fanh">Waiting</h4>${waiting.map(row).join("")}` : ""}
       ${every.length ? `<h4 class="fanh">On every new post</h4>${every.map(row).join("")}` : ""}
       ${past.length ? `<h4 class="fanh">Done</h4>${past.map(row).join("")}` : ""}`;
     const mode = box.querySelector(".ncmode"), time = box.querySelector(".nctime"), date = box.querySelector(".ncdate");
-    const sync = () => { const t = mode.value === "time"; time.style.display = date.style.display = t ? "" : "none"; box.querySelectorAll(".ncq").forEach((b) => (b.style.display = t ? "" : "none")); };
-    mode.onchange = sync; sync();
-    box.querySelectorAll(".ncq").forEach((b) => (b.onclick = () => { time.value = b.dataset.t; date.value = dayFor(b.dataset.t); }));
+    // 18/12/2026: what is chosen, said plainly (the phone's date box may show another format) + the quick button lights up
+    const pick = box.querySelector(".ncpick"), full = (x) => { const d = new Date(x + "T12:00:00"); return `${d.toLocaleDateString("en-IN", { weekday: "short" })} ${dmy(x)}`; };
+    const show = () => {
+      const t = mode.value === "time";
+      box.querySelectorAll(".ncq").forEach((b) => b.classList.toggle("on", t && b.dataset.t === time.value));
+      pick.innerHTML = t ? (time.value ? `🕒 Selected: <b>${hm(time.value)}</b> · <b>${date.value ? `${dayName(date.value) === dmy(date.value) ? "" : dayName(date.value) + ", "}${full(date.value)}` : "the next one, any day"}</b>` : "🕒 Pick a time")
+        : mode.value === "next" ? "🕒 Selected: <b>my next post</b>, as soon as it's up" : "🔁 Selected: <b>every new post</b>";
+    };
+    const sync = () => { const t = mode.value === "time"; time.style.display = date.style.display = t ? "" : "none"; box.querySelectorAll(".ncq").forEach((b) => (b.style.display = t ? "" : "none")); show(); };
+    if (ncLast) { mode.value = ncLast.mode; time.value = ncLast.time; date.value = ncLast.date; }      // after Save: the form keeps what you chose
+    mode.onchange = sync; time.oninput = time.onchange = show; date.oninput = date.onchange = show; sync();
+    box.querySelectorAll(".ncq").forEach((b) => (b.onclick = () => { time.value = b.dataset.t; date.value = dayFor(b.dataset.t); show(); }));
     const q = () => profiles.q(), msg = box.querySelector(".ncmsg");
     box.querySelector(".ncon").onchange = async (e) => { try { ncData = await api("POST", `/api/nextcomment/settings?${q()}`, { on: e.target.checked }); } catch (x) { alert(x.message); } ncPaint(); };
     box.querySelector(".ncsave").onclick = async () => {
       const text = box.querySelector(".nctxt").value.trim(), m = mode.value;
-      if (!text) { msg.textContent = "Write the comment first."; return; }
-      try { ncData = await api("POST", `/api/nextcomment?${q()}`, { text, mode: m === "time" ? "time" : "next", time: time.value, date: date.value || null, every: m === "every" }); ncPaint(); toast(m === "time" ? `Saved ✓ - it goes up at ${hm(time.value)}${date.value ? " " + dayName(date.value) : ""} on your newest post` : "Saved ✓"); }
-      catch (x) { msg.textContent = x.message; }
+      if (!text) { msg.className = "ncmsg bad"; msg.textContent = "Write the comment first."; return; }
+      const said = m === "time" ? `It goes up at ${hm(time.value)}${date.value ? ", " + dayName(date.value) + (dayName(date.value) === dmy(date.value) ? "" : ` (${dmy(date.value)})`) : ""} on your newest post.` : m === "next" ? "It goes on your next post as soon as it's up." : "It's used on every new post.";
+      const sb = box.querySelector(".ncsave"); sb.disabled = true; sb.textContent = "Saving…";
+      try {
+        ncData = await api("POST", `/api/nextcomment?${q()}`, { text, mode: m === "time" ? "time" : "next", time: time.value, date: date.value || null, every: m === "every" });
+        ncLast = { mode: m, time: time.value, date: date.value }; ncPaint(); const m2 = $(".ncard .ncmsg"); m2.className = "ncmsg good"; m2.innerHTML = `✅ <b>Your comment has been saved successfully.</b> ${esc(said)}`; setTimeout(() => m2.isConnected && (m2.innerHTML = "", m2.className = "ncmsg"), 9000);
+        const w = $(".ncard .ncrow.waiting, .ncard .ncrow"); if (w) { w.classList.add("justsaved"); }
+        toast("✅ Comment saved");
+      } catch (x) { msg.className = "ncmsg bad"; msg.textContent = x.message; sb.disabled = false; sb.textContent = "Save comment"; }
     };
     box.querySelectorAll(".ncdel").forEach((b) => (b.onclick = async () => { const id = b.closest(".ncrow").dataset.id; if (!confirm("Remove this comment from the list? (Nothing changes on Instagram.)")) return; try { ncData = await api("DELETE", `/api/nextcomment/${id}?${q()}`); ncPaint(); } catch (x) { alert(x.message); } }));
     box.querySelectorAll(".ncretry").forEach((b) => (b.onclick = async () => { const id = b.closest(".ncrow").dataset.id; try { ncData = await api("POST", `/api/nextcomment/${id}?${q()}`, { retry: true }); ncPaint(); } catch (x) { alert(x.message); } }));
@@ -949,7 +965,7 @@ export function setupAuto(root, menu) {
       root.querySelectorAll(".mchip").forEach((b) => (b.onclick = async () => {
         if (b.classList.contains("on")) return;
         root.querySelectorAll(".mchip").forEach((x) => x.classList.toggle("on", x === b));
-        try { await api("POST", "/api/ai/settings", { model: b.dataset.k }); } catch (x) { alert(x.message); }
+        try { await api("POST", "/api/ai/settings", { model: b.dataset.k }); flash(`✓ Saved - replies now by ${b.querySelector("span").textContent}`); } catch (x) { alert(x.message); }
         status();
       }));
       $(".gap").value = String(s.gapMin || 2);
@@ -965,11 +981,11 @@ export function setupAuto(root, menu) {
   function card(i) {
     const pic = i.thumb ? `<img class="athumb" src="${esc(i.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : "";
     const head = `<div style="display:flex;gap:10px">${pic}<div style="flex:1;min-width:0">
-        <div class="ahead"><b class="auser">@${esc(i.user)}</b><span class="hint ameta">${i.ai ? `<span class="aibadge">🤖 Gemma</span> ` : ""}${when(i.at)}</span></div>
+        <div class="ahead"><b class="auser">@${esc(i.user)}</b><span class="hint ameta">${i.ai ? `<span class="aibadge">${aiTag(i.ai)}</span> ` : ""}${when(i.at)}</span></div>
         ${(i.conv || i.thread) && i.history && i.history.length ? `<div class="convh">${i.history.map((m, k) => `<div class="${m.fromMe ? "me" : ""}"><b>${m.fromMe ? "you" : "@" + esc(m.user || "")}</b> ${esc(m.text || "") || "(GIF / sticker)"}${i.histEn && i.histEn[k] && i.histEn[k] !== m.text ? `<div class="tr">↳ ${esc(i.histEn[k])}</div>` : ""}</div>`).join("")}</div>` : ""}
         <div class="selectable">${fanTag(i)}${i.conv ? `<span class="convtag">🗨️ round ${i.round || 2}/3</span> ` : i.ownThread ? `<span class="convtag">📌 reply to YOUR comment</span> ` : i.thread ? `<span class="convtag">↩️ in @${esc(i.thread)}'s thread</span> ` : i.parent ? `<span class="convtag">↩️ reply in a thread</span> ` : ""}${ctext(i.text, i.permalink, i.user, i.at)}</div>
         ${i.langName && i.en ? `<div class="trbox"><div class="trh">🌐 Translation · ${esc(i.langName)} → English</div><span class="selectable">${esc(i.en)}</span></div>` : ""}
-        <div class="hint">${esc(i.reason || "")}${i.lang === "hinglish" ? " · Hinglish" : ""}${i.others ? ` · +${i.others} other comment${i.others > 1 ? "s" : ""} from this person (skipped)` : ""}${i.held ? " · used if you skip their chosen one" : ""}${i.error ? ` · <span style="color:var(--bad)">${esc(i.error)}</span>` : ""}</div></div></div>`;
+        <div class="hint">${esc(String(i.reason || "").replace(/Gemma(?=.s suggestion)/, i.ai && !/:/.test(i.ai) ? (AI_SHORT[i.ai] || i.ai) : i.ai ? "Laptop AI" : "Gemma"))}${i.lang === "hinglish" ? " · Hinglish" : ""}${i.others ? ` · +${i.others} other comment${i.others > 1 ? "s" : ""} from this person (skipped)` : ""}${i.held ? " · used if you skip their chosen one" : ""}${i.error ? ` · <span style="color:var(--bad)">${esc(i.error)}</span>` : ""}</div></div></div>`;
     const open = i.permalink ? `<a class="btn small" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener">Post</a>` : "";
     let body = "";
     if (i.action === "review" || ((i.action === "skipped" || i.action === "rejected") && tab === "skipped")) {
@@ -1428,7 +1444,7 @@ export function setupFans(root, menu) {
     box.innerHTML = `<div class="dtiles fantiles">
         <div class="dtile"><b>${F.superFans}</b><span>💎 super fans</span></div><div class="dtile"><b>${F.regulars}</b><span>⭐ regulars</span></div>
         <div class="dtile"><b>${F.newThisWeek}</b><span>🆕 new this week</span></div><div class="dtile"><b>${F.asked}</b><span>💌 asked to follow</span></div></div>
-      <div class="hint" style="margin:2px 2px 10px">${F.people.toLocaleString("en-IN")} people commented across ${F.posts} posts. 💎 = 8+ posts, ⭐ = 3+ posts. Tap a name to open their profile.</div>
+      <div class="hint" style="margin:2px 2px 10px">${F.people.toLocaleString("en-IN")} people commented across ${F.posts} posts. 💎 = 15+ posts, ⭐ = 8+ posts. Tap a name to open their profile.</div>
       <input class="fsearch" type="search" placeholder="Find someone (username)" value="${esc(filter)}">
       ${sec("🏆 Top commenters", "<p>Who commented on the most of your posts. Fake / AI / spam people are never counted.</p>", top.filter(match), (x, i) => person(x, `${pl(x.posts)} · last ${ago(x.last)}`, i, mx), f ? "No one with that name in the top list." : "Nobody has commented on 2 or more posts yet.")}
       <div class="fgrid">
@@ -1455,6 +1471,10 @@ export function setupFans(root, menu) {
   return { show: async () => { if (!profiles.list.length) await profiles.load().catch(() => {}); load(); }, refresh: () => load() };
 }
 
+// 18/12/2026: the card's tag says which AI wrote it (old cards said "Gemma" for every model)
+const AI_SHORT = { "Gemma 4 26B": "Gemma", "Llama 3.1 8B": "Llama 8B", "Qwen 3.8 27B": "Qwen", "GLM 4.7 Flash": "GLM", "Llama 3.3 70B": "Llama 70B", "Llama 4 Scout": "Llama Scout", "Mistral Small 3.1": "Mistral", "GPT-OSS 120B": "GO · GPT-OSS" };
+const aiTag = (name) => (/:/.test(String(name)) ? "💻 Laptop AI" : "🤖 " + esc(AI_SHORT[name] || String(name)));
+function flash(t) { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 3000); }
 // 18/12/2026: 🤖 who writes the replies + every free limit in one place
 function aiBox(st, s) {
   const A = st.ai, ms = A.models || [], cur = ms.find((m) => m.key === A.model) || { name: "Gemma 4 26B", short: "GM" }, n = (v) => Number(v || 0).toLocaleString("en-IN");
@@ -1464,7 +1484,8 @@ function aiBox(st, s) {
   const left = A.cloudLeft, pct = Math.round((left / (A.daily || 1)) * 100);
   return `<div class="aisrc"><span>🤖 Replies by</span><div class="srcsw">${MODES.map(([k, t]) => `<button data-m="${k}" class="${A.mode === k ? "on" : ""}">${t}</button>`).join("")}</div>${info(`<p><b>Auto</b> - the cloud model you picked below first; when today's free cloud credits run out, your laptop (if “Start laptop AI” is running); if neither, the helper.</p><p><b>☁️ Cloud</b> - only the cloud model you picked (free credits, back every day at 5:30 AM).</p><p><b>💻 Laptop</b> - your laptop only (free, no limit - the laptop must be on with “Start laptop AI” open).</p><p><b>🧩 Helper</b> - the helper's own short replies, no AI at all.</p><p>Whatever is chosen, the helper's reply is always in the box when the AI can't write.</p>`)}</div>
     <div class="hint srcnow">Now: ${now}</div>
-    ${ms.length ? `<div class="mhead">☁️ Cloud model <span class="hint">- all of them are on Cloudflare and share the same free credits</span></div><div class="mchips">${ms.map(chip).join("")}</div>` : ""}
+    <div class="credline">☁️ Free Cloudflare credits: <b>${n(left)}</b> of ${n(A.daily)} left today · ~${n(cur.repliesLeft || 0)} ${esc(cur.name)} replies · back at 5:30 AM</div>
+    ${ms.length ? `<details class="mbox"${window.__mOpen ? " open" : ""} ontoggle="window.__mOpen=this.open"><summary><span>☁️ Cloud model: <b>${esc(cur.name)}</b></span><span class="arr">▾</span></summary><div class="hint" style="margin:4px 0 6px">All of them are on Cloudflare and share the same free credits. Tap one to switch - it is saved at once.</div><div class="mchips">${ms.map(chip).join("")}</div></details>` : ""}
     <details class="limits"${window.__limOpen ? " open" : ""} ontoggle="window.__limOpen=this.open"><summary>📏 Today's limits</summary>
       <div class="lrow"><span>☁️ Free cloud credits</span><b>${n(left)} of ${n(A.daily)} left</b></div><div class="meter"><div class="mt"><div class="mf" style="--w:${pct}%"></div></div></div>
       <div class="hint">Shared by every cloud model and the translations. Back at 5:30 AM every day. A bigger model uses more per reply, so fewer replies fit.</div>

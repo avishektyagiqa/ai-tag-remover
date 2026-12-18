@@ -524,6 +524,16 @@
   .mchip { display:flex; flex-direction:column; align-items:flex-start; gap:1px; text-align:left; padding:7px 9px; border-radius:12px; border:1px solid rgba(255,255,255,.1); background:rgba(255,255,255,.04); color:inherit; font:inherit; cursor:pointer; min-width:0; }
   .mchip b { font-size:11px; letter-spacing:.06em; color:var(--muted); } .mchip span { font-size:13px; font-weight:600; overflow-wrap:anywhere; } .mchip small { font-size:11px; color:var(--muted); }
   .mchip.on { border-color:transparent; background:linear-gradient(135deg,rgba(124,140,255,.35),rgba(182,109,255,.35)); } .mchip.on b, .mchip.on small { color:#fff; }
+  .credline { font-size:12.5px; margin:4px 0 2px; color:var(--muted); } .credline b { color:var(--text,#fff); }
+  .mbox { margin:8px 0 2px; border:1px solid rgba(255,255,255,.08); border-radius:14px; padding:8px 10px; background:rgba(255,255,255,.02); }
+  .mbox > summary { list-style:none; display:flex; justify-content:space-between; align-items:center; gap:8px; cursor:pointer; font-size:13px; }
+  .mbox > summary::-webkit-details-marker { display:none; }
+  .mbox .arr { display:inline-grid; place-items:center; width:28px; height:28px; border-radius:50%; background:rgba(255,255,255,.07); font-size:14px; transition:transform .25s; flex:none; }
+  .mbox[open] .arr { transform:rotate(180deg); }
+  .ncq.on { background:linear-gradient(135deg,#7c8cff,#b66dff) !important; color:#fff !important; border-color:transparent !important; }
+  .ncpick { font-size:13px; margin:2px 0 8px; padding:7px 10px; border-radius:10px; background:rgba(124,140,255,.1); }
+  .ncmsg { font-size:13px; margin:0 0 6px; } .ncmsg.good { padding:8px 10px; border-radius:10px; background:rgba(52,199,89,.15); color:#9ff0b4; animation:fadeup .3s ease-out; } .ncmsg.bad { color:var(--bad,#ff6b6b); }
+  .ncrow.justsaved { animation:ncflash 1.6s ease-out; } @keyframes ncflash { 0% { box-shadow:0 0 0 2px #34c759; } 100% { box-shadow:0 0 0 0 transparent; } }
   .limits { margin:10px 0 4px; font-size:13px; } .limits summary { cursor:pointer; font-weight:600; }
   .lrow { display:flex; justify-content:space-between; gap:10px; padding:5px 0; border-top:1px solid rgba(255,255,255,.06); flex-wrap:wrap; } .lrow span:last-child, .lrow b { text-align:right; }
   .limits .meter { margin:4px 0 6px; }
@@ -615,6 +625,19 @@
   nav.tabs button { font-size:0 !important; gap:0 !important; padding:5px 0 !important; min-width:0; }
   nav.tabs button .ic { width:48px !important; height:40px !important; border-radius:14px !important; }
   nav.tabs button svg { width:24px !important; height:24px !important; }
+  /* 18/12/2026: Tag Remover - photos and videos side by side (a side opens to full width once files are chosen) */
+  .cl2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:start; }
+  .cl2 .clcol { min-width:0; }
+  .cl2 .clcol:has(.cards > *), .cl2 .clcol:has(.results > *) { grid-column:1 / -1; order:-1; }
+  .cl2 .block-title { font-size:17px !important; margin:4px 2px 4px !important; }
+  .cl2 .sub { font-size:11.5px; margin:0 2px 8px; line-height:1.35; }
+  .cl2 .pick { padding:14px 8px; font-size:13.5px; }
+  .cl2 .opts { padding:2px 9px; font-size:12.5px; }
+  .cl2 .opts label { flex-direction:column; align-items:stretch; gap:4px; min-height:0; padding:7px 0; }
+  .cl2 .opts label:has(input[type=checkbox]) { flex-direction:row; align-items:center; }
+  .cl2 .opts select { max-width:100%; width:100%; font-size:12.5px; padding:7px 6px; }
+  .cl2 .clcol:has(.cards > *) .opts label, .cl2 .clcol:has(.results > *) .opts label { flex-direction:row; align-items:center; }
+  .cl2 .clcol:has(.cards > *) .opts select, .cl2 .clcol:has(.results > *) .opts select { width:auto; max-width:62%; }
 </style>
 </head>
 <body>
@@ -630,11 +653,10 @@
 </header>
 <main>
   <section class="page active" id="page-cleaner">
-    <div class="block-title"><span class="bt-ic">📷</span> Photos</div>
-    <div id="page-images"></div>
-    <div class="block-sep"></div>
-    <div class="block-title"><span class="bt-ic">🎬</span> Videos</div>
-    <div id="page-videos"></div>
+    <div class="cl2">
+      <div class="clcol"><div class="block-title"><span class="bt-ic">📷</span> Photos</div><div id="page-images"></div></div>
+      <div class="clcol"><div class="block-title"><span class="bt-ic">🎬</span> Videos</div><div id="page-videos"></div></div>
+    </div>
   </section>
   <section class="page" id="page-schedule"></section>
   <section class="page" id="page-comments">
