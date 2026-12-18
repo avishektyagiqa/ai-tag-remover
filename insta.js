@@ -916,8 +916,7 @@ export function setupAuto(root, menu) {
         </div>
         <div class="stats" style="margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px"><span>Today: <b>${st.today}</b>/${s.perDay}</span><span>Pace: <select class="gap"><option value="1">1 reply / min</option><option value="2">1 reply / 2 min</option><option value="3">1 reply / 3 min</option><option value="5">1 reply / 5 min</option></select></span><span>Max ${s.perRun}/hour</span><span>Last check: ${st.lastScanAt ? when(st.lastScanAt) : "never"}</span><label class="askf" style="display:inline-flex;gap:5px;align-items:center"><input type="checkbox" class="askfol" ${s.askFollow !== false ? "checked" : ""}> 💌 Ask first-timers to follow${info("<p>When someone comments on your posts for the <b>first time ever</b>, about 1 in 5 of their replies gets a short friendly line at the end, like “follow for more 💛”.</p><p>At most 20 a day, never twice to the same person, never on questions, negative comments or other languages. The card shows 💌 so you can see it and edit it out before you ✓.</p><p>Instagram doesn't tell apps who already follows you, so this goes only to first-time commenters.</p>")}</label></div>
         ${s.ai === "suggest" ? `<div class="aitrial">🤖 <b>Gemma trial</b> · day ${Math.floor((Date.now() - (s.aiSince || Date.now())) / 864e5) + 1} · each reply waits for your ✓${info("Gemma writes every reply and each one waits for your ✓ in Needs OK. The trial keeps running until you say it should end.")}</div>` : ""}
-        ${st.ai ? `<div class="aisrc"><span>🤖 Replies by</span><div class="srcsw">${[["auto", "Auto"], ["cg", "CG"], ["lp", "LP"], ["hl", "HL"]].map(([k, t]) => `<button data-m="${k}" class="${st.ai.mode === k ? "on" : ""}">${t}</button>`).join("")}</div>${info(`<p><b>Auto</b> - Cloud Gemma first; when its free credits run out, your laptop (if “Start laptop AI” is running); if neither, the helper.</p><p><b>CG</b> - Cloud Gemma only (free credits, back every day at 5:30 AM).</p><p><b>LP</b> - your laptop only (free, as many as you like - the laptop must be on with “Start laptop AI” open).</p><p><b>HL</b> - helper only: its own short replies, Gemma is not used at all.</p><p>Whatever is chosen, the helper's reply is always in the box when Gemma can't write.</p>`)}</div>
-        <div class="hint srcnow">Now: ${{ cg: "☁️ Cloud Gemma", lp: "💻 Laptop Gemma", hl: "🧩 Helper only", wait: st.ai.mode === "lp" ? "⏸️ waiting - the laptop AI is not running (helper's reply in the box)" : "⏸️ waiting - cloud credits used up until 5:30 AM (helper's reply in the box)" }[st.ai.using]} · ☁️ ${st.ai.cloudLeft.toLocaleString("en-IN")} of ${st.ai.daily.toLocaleString("en-IN")} free cloud credits left today</div>` : ""}
+        ${st.ai ? aiBox(st, s) : ""}
         ${st.lastError ? `<div class="hint" style="color:var(--bad)">Last problem: ${esc(st.lastError.message)}</div>` : ""}
         <div class="row"><button class="btn small check">Check now</button><button class="btn small train">Learn my style now</button><button class="btn small aibtn">🤖 AI replies</button>${on ? `<button class="btn small pause">${st.paused ? "Resume today" : "Pause today"}</button>` : ""}</div>
         <div class="row nrow">${localStorage.getItem("aitr.pushId") ? `<span class="hint">🔔 Notifications on</span><button class="btn small ntest">Send test</button><button class="btn small noff">Turn off</button>` : `<button class="btn small non">🔔 Turn on notifications</button>`}</div>
@@ -945,6 +944,13 @@ export function setupAuto(root, menu) {
         root.querySelectorAll(".srcsw button").forEach((x) => x.classList.toggle("on", x === b));
         try { await api("POST", "/api/ai/settings", { mode: b.dataset.m }); } catch (x) { alert(x.message); }
         status(); load();
+      }));
+      // 18/12/2026: which cloud model writes (Gemma, GLM, Qwen, Llama...) - switch any time
+      root.querySelectorAll(".mchip").forEach((b) => (b.onclick = async () => {
+        if (b.classList.contains("on")) return;
+        root.querySelectorAll(".mchip").forEach((x) => x.classList.toggle("on", x === b));
+        try { await api("POST", "/api/ai/settings", { model: b.dataset.k }); } catch (x) { alert(x.message); }
+        status();
       }));
       $(".gap").value = String(s.gapMin || 2);
       $(".askfol").onchange = async (e) => { try { await api("POST", `/api/auto/settings?${profiles.q()}`, { askFollow: e.target.checked }); } catch (x) { alert(x.message); } };
@@ -1111,6 +1117,8 @@ export function setupAuto(root, menu) {
           b(".now", async () => { const hide = /hide/i.test(el.querySelector(".now").textContent); if (!confirm(hide ? "Hide this comment on Instagram now?" : "Post this on Instagram now?")) return; await quick(hide ? "hidden" : "replied", () => op("post-now")); });
           b(".undo", async () => { if (!confirm("Delete this reply from Instagram?")) return; await op("undo"); done("Reply deleted ✓"); });
           b(".unhide", async () => { await op("unhide"); done("Unhidden ✓"); });
+          // 18/12/2026: they already follow you -> the follow line comes out of the reply
+          b(".nofol", async () => { const r = await op("nofollow"); el.querySelector(".rtext").value = r.item.reply; el.querySelectorAll(".fantag.ask,.nofol").forEach((x) => x.remove()); if (it) { it.followAsk = null; it.reply = r.item.reply; } pop(el); });
           b(".rm-btn", async () => { await op("remove"); await slideOut(el); el.remove(); status(); if (!root.querySelector(".aitem")) load(); });           // list only, the reply stays on Instagram
           const it = items.find((x) => String(x.id) === String(id));
           b(".aiagain", async () => {                                 // a fresh Gemma idea (nothing is posted)
@@ -1118,7 +1126,7 @@ export function setupAuto(root, menu) {
             try {
               const d = await api("POST", "/api/ai/draft", { kind: "comment", text: it ? it.text : "", user: it ? it.user : "", history: it && it.history ? it.history : [], ...(it && it.langName ? { lang: it.langName, en: it.en } : {}),
                 avoid: [el.querySelector(".rtext").value, ...items.filter((x) => it && x.media === it.media && x.id !== it.id && x.reply).map((x) => x.reply)].slice(0, 20) });
-              el.querySelector(".rtext").value = d.ask ? el.querySelector(".rtext").value : `${it && it.user ? "@" + it.user + " " : ""}${d.reply}`;
+              el.querySelector(".rtext").value = d.ask ? el.querySelector(".rtext").value : `${it && it.user ? "@" + it.user + " " : ""}${d.reply}${it && it.followAsk && !d.reply.includes(it.followAsk) ? " " + it.followAsk : ""}`;
               if (!d.ask && d.means && el.querySelector(".entext")) { el.querySelector(".entext").value = d.means.replace(/^@[\w.]+\s*/, ""); el.querySelector(".means").textContent = ""; }
               if (d.ask) alert(`Gemma thinks you should answer this one yourself: ${d.reason}`);
             } finally { btn.disabled = false; btn.textContent = "🤖 Another idea"; }
@@ -1440,8 +1448,30 @@ export function setupFans(root, menu) {
   return { show: async () => { if (!profiles.list.length) await profiles.load().catch(() => {}); load(); }, refresh: () => load() };
 }
 
+// 18/12/2026: 🤖 who writes the replies + every free limit in one place
+function aiBox(st, s) {
+  const A = st.ai, ms = A.models || [], cur = ms.find((m) => m.key === A.model) || { name: "Gemma 4 26B", short: "GM" }, n = (v) => Number(v || 0).toLocaleString("en-IN");
+  const MODES = [["auto", "Auto"], ["cg", "☁️ Cloud"], ["lp", "💻 Laptop"], ["hl", "🧩 Helper"]];
+  const now = { cg: `☁️ ${esc(cur.name)} (cloud)`, lp: "💻 Laptop AI", hl: "🧩 Helper only", wait: A.mode === "lp" ? "⏸️ waiting - the laptop AI is not running (helper's reply in the box)" : "⏸️ waiting - cloud credits used up until 5:30 AM (helper's reply in the box)" }[A.using];
+  const chip = (m) => `<button class="mchip${m.key === A.model ? " on" : ""}" data-k="${m.key}"><b>${esc(m.short || "")}</b><span>${esc(m.name)}</span><small>${m.repliesLeft ? `~${n(m.repliesLeft)} replies left` : "used up today"}</small></button>`;
+  const left = A.cloudLeft, pct = Math.round((left / (A.daily || 1)) * 100);
+  return `<div class="aisrc"><span>🤖 Replies by</span><div class="srcsw">${MODES.map(([k, t]) => `<button data-m="${k}" class="${A.mode === k ? "on" : ""}">${t}</button>`).join("")}</div>${info(`<p><b>Auto</b> - the cloud model you picked below first; when today's free cloud credits run out, your laptop (if “Start laptop AI” is running); if neither, the helper.</p><p><b>☁️ Cloud</b> - only the cloud model you picked (free credits, back every day at 5:30 AM).</p><p><b>💻 Laptop</b> - your laptop only (free, no limit - the laptop must be on with “Start laptop AI” open).</p><p><b>🧩 Helper</b> - the helper's own short replies, no AI at all.</p><p>Whatever is chosen, the helper's reply is always in the box when the AI can't write.</p>`)}</div>
+    <div class="hint srcnow">Now: ${now}</div>
+    ${ms.length ? `<div class="mhead">☁️ Cloud model <span class="hint">- all of them are on Cloudflare and share the same free credits</span></div><div class="mchips">${ms.map(chip).join("")}</div>` : ""}
+    <details class="limits"${window.__limOpen ? " open" : ""} ontoggle="window.__limOpen=this.open"><summary>📏 Today's limits</summary>
+      <div class="lrow"><span>☁️ Free cloud credits</span><b>${n(left)} of ${n(A.daily)} left</b></div><div class="meter"><div class="mt"><div class="mf" style="--w:${pct}%"></div></div></div>
+      <div class="hint">Shared by every cloud model and the translations. Back at 5:30 AM every day. A bigger model uses more per reply, so fewer replies fit.</div>
+      ${ms.map((m) => `<div class="lrow"><span>${esc(m.short || "")} · ${esc(m.name)}</span><span>${m.per} per reply${m.measured ? "" : " (estimate)"} · ~${n(m.repliesLeft)} left${m.callsToday ? ` · used ${n(m.callsToday)}× today` : ""}</span></div>`).join("")}
+      <div class="lrow"><span>💻 Laptop AI</span><span>no limit (laptop on, “Start laptop AI” open)</span></div>
+      <div class="lrow"><span>🧩 Helper replies</span><span>no limit</span></div>
+      <div class="lrow"><span>📤 Replies posted on Instagram</span><b>${n(st.today)} of ${n(s.perDay)} today · max ${s.perRun}/hour</b></div>
+      <div class="lrow"><span>💌 Follow lines</span><span>max 20 a day, first-timers only</span></div>
+      <div class="hint">When the cloud credits run out: switch to 💻 Laptop (free, no limit) or 🧩 Helper, or pick a smaller model (more replies left) - or just wait until 5:30 AM.</div>
+    </details>`;
+}
+
 // 17/12/2026: ⭐ regulars / 💎 super fans / 🆕 first comment ever, and 💌 when the reply asks them to follow
-const fanTag = (i) => (i.fan ? `<span class="fantag ${i.fan.tier}">${i.fan.tier === "super" ? `💎 Super fan · ${i.fan.n} posts` : i.fan.tier === "regular" ? `⭐ Regular · ${i.fan.n} posts` : "🆕 First comment ever"}</span> ` : "") + (i.followAsk ? `<span class="fantag ask">💌 asks to follow</span> ` : "");
+const fanTag = (i) => (i.fan ? `<span class="fantag ${i.fan.tier}">${i.fan.tier === "super" ? `💎 Super fan · ${i.fan.n} posts` : i.fan.tier === "regular" ? `⭐ Regular · ${i.fan.n} posts` : "🆕 First comment ever"}</span> ` : "") + (i.followAsk ? `<a class="fantag ask" href="https://www.instagram.com/${encodeURIComponent(i.user)}/" target="_blank" rel="noopener" title="Open their profile - if Instagram shows “Follows you” / “Follow back”, they already follow you">💌 asks to follow · check profile ↗</a> <button class="btn small nofol">✓ Already follows me</button> ` : "");
 const chartBox = (title, sub, c, more = "") => `<div class="cwrap"><div class="ctitle">${title}${more ? info(more) : ""}</div>${sub ? `<div class="hint">${sub}</div>` : ""}<div class="cplot">${c.svg}<div class="ctip" hidden></div></div></div>`;
 
 export function setupDashboard(root, menu, go = () => {}) {
