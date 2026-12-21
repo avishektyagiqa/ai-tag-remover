@@ -900,7 +900,7 @@ export function setupAuto(root, menu) {
     <button class="abar" aria-label="Comment settings"><span class="skel" style="width:70%"></span></button>
     <div class="asheet" aria-hidden="true"><div class="sheetbg"></div><div class="sheetbox" role="dialog" aria-label="Comment settings">
       <div class="sheethead"><span class="grab"></span><b>⚙️ Comment settings</b><button class="sheetx" aria-label="Close">✕</button></div>
-      <div class="astatus"><p class="hint">Loading...</p></div></div></div>
+      <div class="astatus"><p class="hint">Loading...</p></div><div class="xsets"></div></div></div>
     <div class="segs">
       <button data-tab="pinned">📌 Pinned<span class="n pinn"></span></button>
       <button data-tab="review" class="on">Needs OK<span class="n"></span></button>
@@ -910,23 +910,26 @@ export function setupAuto(root, menu) {
       <button data-tab="skipped">Skipped<span class="n"></span></button>
     </div>
     <div class="hint tabhelp"></div>
+    <div class="simbar"></div>
     <div class="alist"></div>
   </div>`;
   const $ = (s) => root.querySelector(s);
   let tab = "review", lp = null, st = null;
   const HELP = {
     pinned: "Replies to YOUR own comments (like a pinned question). They stay here only: no Needs OK cards, no notifications, and the bot never answers them by itself. Tap ↩ Reply to answer someone. New replies are counted on the tab until you open it. (Replies saying 'fake', AI or spam are still hidden automatically.)",
-    review: "Comments the bot isn't sure about. Edit the reply if you like, then ✓ to approve or ✗ to skip. Nothing here is posted without your ✓.",
-    planned: "Replies the bot will post in the next few minutes (your newest post first; 1-2 minutes after the helper finds the comment, one at a time, 7:45 AM - 11 PM; right away in fast mode after a new post). ✗ cancels one; Post now sends it right away.",
-    replied: "Today's replies. The list starts fresh every night at 11:30 PM (the helper still remembers them, so nobody gets a second reply). Undo deletes a reply from Instagram.",
+    review: "Comments waiting for you, most important first: super fans, regulars coming back, questions and the first hour of a new post. Edit the reply if you like, then ✓ to approve or ✗ to skip (or swipe). ▶ Review mode shows one card at a time. ✨ Approve together handles many similar ones at once. Nothing here is posted without your ✓, and after ✓ you have 2 minutes to Undo. When you change the AI's wording, it learns from your version.",
+    planned: "Replies the bot will post in the next few minutes (your newest post first, one at a time, 7:45 AM - 11 PM). After you approve one there are 2 minutes to ↩ Undo. ✏️ Edit changes a reply before it goes out, ✗ cancels it, and Post now sends it after the 2-minute Undo time.",
+    replied: "Today's replies. The list starts fresh every night at 11:30 PM (the helper still remembers them, so nobody gets a second reply). ✏️ Edit posts your corrected reply and deletes the old one (Instagram doesn't let apps change a posted reply). Undo deletes a reply from Instagram.",
     hidden: "Comments hidden because they mention AI or look like spam (bots, promo / collab offers, crypto). Unhide shows them again. Cleared every night at 11:30 PM.",
     skipped: "Not replied: rude, only tagging friends, people already answered on that post, extra comments from the same person, or skipped by you. You can still reply to one with ✓. Cleared every night at 11:30 PM (they are never answered later by themselves).",
   };
   const when = (t) => (t ? fmtDT(t) : "");
   const moreOpen = new Set();               // "More ideas" you opened stay open when the list redraws
+  const pinOpen = new Set();                // 📌 pinned comments you opened stay open
   // 19/12/2026: the settings live in a sheet that slides up from the bottom - the list of cards starts at the top
   const sheet = $(".asheet"), openSheet = (on) => { sheet.classList.toggle("open", on); sheet.setAttribute("aria-hidden", on ? "false" : "true"); document.body.classList.toggle("noscroll", on); };
   $(".abar").onclick = () => openSheet(true);
+  partTwoSettings($(".xsets"));            // 21/12/2026: 📚 saved answers, 🛡️ word list, ✍️ learned edits
   $(".sheetx").onclick = $(".sheetbg").onclick = () => openSheet(false);
   { let y0 = null; const head = $(".sheethead");                     // drag the top of the sheet down to close it
     head.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
@@ -1005,9 +1008,9 @@ export function setupAuto(root, menu) {
   function card(i) {
     const pic = i.thumb ? `<img class="athumb" src="${esc(i.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : "";
     const head = `<div style="display:flex;gap:10px">${pic}<div style="flex:1;min-width:0">
-        <div class="ahead"><b class="auser">@${esc(i.user)}</b><span class="hint ameta">${i.ai ? `<span class="aibadge">${aiTag(i.ai)}</span> ` : ""}${when(i.at)}</span></div>
+        <div class="ahead"><button class="auser fanbtn" data-u="${esc(i.user)}" title="Open their fan page">@${esc(i.user)}</button><span class="hint ameta">${i.ai ? `<span class="aibadge">${aiTag(i.ai)}</span> ` : ""}${when(i.at)}</span></div>
         ${(i.conv || i.thread) && i.history && i.history.length ? `<div class="convh">${i.history.map((m, k) => `<div class="${m.fromMe ? "me" : ""}"><b>${m.fromMe ? "you" : "@" + esc(m.user || "")}</b> ${esc(m.text || "") || "(GIF / sticker)"}${i.histEn && i.histEn[k] && i.histEn[k] !== m.text ? `<div class="tr">↳ ${esc(i.histEn[k])}</div>` : ""}</div>`).join("")}</div>` : ""}
-        <div class="selectable">${fanTag(i)}${i.conv ? `<span class="convtag">🗨️ round ${i.round || 2}/3</span> ` : i.ownThread ? `<span class="convtag">📌 reply to YOUR comment</span> ` : i.thread ? `<span class="convtag">↩️ in @${esc(i.thread)}'s thread</span> ` : i.parent ? `<span class="convtag">↩️ reply in a thread</span> ` : ""}${ctext(i.text, i.permalink, i.user, i.at)}</div>
+        ${whyTags(i)}<div class="selectable">${fanTag(i)}${i.conv ? `<span class="convtag">🗨️ round ${i.round || 2}/3</span> ` : i.ownThread ? `<span class="convtag">📌 reply to YOUR comment</span> ` : i.thread ? `<span class="convtag">↩️ in @${esc(i.thread)}'s thread</span> ` : i.parent ? `<span class="convtag">↩️ reply in a thread</span> ` : ""}${ctext(i.text, i.permalink, i.user, i.at)}</div>
         ${i.langName && i.en ? `<div class="trbox"><div class="trh">🌐 Translation · ${esc(i.langName)} → English</div><span class="selectable">${esc(i.en)}</span></div>` : ""}
         <div class="hint">${esc(String(i.reason || "").replace(/Gemma(?=.s suggestion)/, i.ai && !/:/.test(i.ai) ? (AI_SHORT[i.ai] || i.ai) : i.ai ? "Laptop AI" : "Gemma"))}${i.lang === "hinglish" ? " · Hinglish" : ""}${i.others ? ` · +${i.others} other comment${i.others > 1 ? "s" : ""} from this person (skipped)` : ""}${i.held ? " · used if you skip their chosen one" : ""}${i.error ? ` · <span style="color:var(--bad)">${esc(i.error)}</span>` : ""}</div></div></div>`;
     const open = i.permalink ? `<a class="btn small ghost" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener" title="Open the post on Instagram">↗ Open</a>` : "";
@@ -1019,16 +1022,17 @@ export function setupAuto(root, menu) {
           <div class="row"><button class="btn small trans">🌐 Translate to ${esc(i.langName)}</button></div><div class="hint means"></div></div>` : ""}
         ${i.action === "review" || (i.ai && (i.alts || []).length) ? `<details class="more"${moreOpen.has(String(i.id)) ? " open" : ""}><summary>💡 More ideas${(i.alts || []).length ? ` · ${(i.alts || []).length}` : ""}<span class="arr">▾</span></summary>
         ${i.action === "review" ? `<div class="row"><button class="btn small aiagain">🤖 Another idea</button>${i.ruleReply && i.ruleReply !== i.reply ? `<button class="btn small simple">Simple: ${esc(String(i.ruleReply).replace(/^@[\w.]+\s*/, "").slice(0, 24))}</button>` : ""}</div>
-        ${!i.aiPending && !i.aiAsk && !i.langName && i.ai ? `<div class="alts">${(i.alts || []).length ? `<div class="trh">💡 Or tap one of these:</div>${i.alts.map((a) => `<button class="altbtn">${esc(String(a).replace(/^@[\w.]+\s*/, ""))}</button>`).join("")}` : i.altsPending ? `<div class="hint aiwait">💡 Gemma is writing 1 more idea… <button class="btn small refresh">↻ Refresh</button></div>` : ""}</div>` : ""}` : ""}
+        ${i.langName ? `<div class="alts fxideas"></div>` : ""}${!i.aiPending && !i.aiAsk && !i.langName && i.ai ? `<div class="alts">${(i.alts || []).length ? `<div class="trh">💡 Or tap one of these:</div>${i.alts.map((a) => `<button class="altbtn">${esc(String(a).replace(/^@[\w.]+\s*/, ""))}</button>`).join("")}` : i.altsPending ? `<div class="hint aiwait">💡 Gemma is writing 1 more idea… <button class="btn small refresh">↻ Refresh</button></div>` : ""}</div>` : ""}` : ""}
         </details>` : ""}
         <div class="row acts"><button class="btn primary ok">✓ Approve</button>${i.action === "review" ? `<button class="btn no">✗ Skip</button>` : ""}${open}</div>`;
     } else if (i.action === "planned" || i.action === "hide-planned") {
-      body = i.action === "hide-planned" ? `<div class="reply-line">🙈 Will be hidden (mentions AI)</div>` : `<div class="reply-line">↳ ${esc(i.reply)}</div>`;
-      body += `<div class="row"><button class="btn small now">${i.action === "hide-planned" ? "Hide now" : "Post now"}</button><button class="btn small no">✗ Cancel</button>${open}</div>`;
+      body = i.action === "hide-planned" ? `<div class="reply-line">🙈 Will be hidden (${esc(/word list/.test(i.reason || "") ? "your word list" : /fake/.test(i.reason || "") ? "said fake" : /spam/.test(i.reason || "") ? "spam" : "mentions AI")})</div>` : `<div class="reply-line">↳ <span class="rl">${esc(i.reply)}</span></div><div class="editbox" hidden></div>`;
+      body += holdLine(i);
+      body += `<div class="row">${i.action === "planned" ? `<button class="btn small edit">✏️ Edit</button>` : ""}${i.postNow ? "" : `<button class="btn small now">${i.action === "hide-planned" ? "Hide now" : "Post now"}</button>`}<button class="btn small no">✗ Cancel</button>${open}</div>`;
     } else if (i.action === "replied" || i.action === "undone") {
-      body = `<div class="reply-line">↳ ${esc(i.reply)} <span class="hint">${when(i.doneAt)}</span></div>
+      body = `<div class="reply-line">↳ <span class="rl">${esc(i.reply)}</span> <span class="hint">${when(i.doneAt)}</span></div><div class="editbox" hidden></div>
         <button class="rm-btn">✕ Remove from list</button>
-        <div class="row">${i.action === "replied" ? `<button class="btn small undo">Undo (delete reply)</button>` : `<span class="hint">Undone ✓</span>`}${open}</div>`;
+        <div class="row">${i.action === "replied" ? `<button class="btn small edit">✏️ Edit</button><button class="btn small undo">Undo (delete reply)</button>` : `<span class="hint">Undone ✓</span>`}${open}</div>`;
     } else if (i.action === "hidden" || i.action === "unhidden") {
       body = `<div class="row">${i.action === "hidden" ? `<button class="btn small unhide">Unhide</button>` : `<span class="hint">Unhidden ✓</span>`}${open}</div>`;
     } else if (i.action === "failed") body = `<div class="row">${open}</div>`;
@@ -1078,25 +1082,32 @@ export function setupAuto(root, menu) {
     let r; try { r = await api("GET", `/api/auto/pinned?${q}`); } catch (e) { box.innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
     if (tab !== "pinned") return;
     const me = (profiles.current() || {}).username;
-    if (!r.data.length) { box.innerHTML = `<p class="hint">No replies to your own comments yet. Pin a question on a post - the answers show up here.</p>`; return; }
+    if (!r.data.length) { box.innerHTML = emptyBox("No replies to your own comments yet 📌"); return; }
+    // 21/12/2026: collapsed - only your comment shows; a comment with new replies is highlighted; tap to open it
     box.innerHTML = r.data.map((p) => {
-      const others = p.replies.filter((x) => !x.mine), fresh = others.filter((x) => x.new).length;
-      return `<div class="card pincard" data-id="${p.id}" style="grid-column:1/-1">
-        <div class="row" style="gap:10px;margin:0;align-items:flex-start">
-          ${p.thumb ? `<img src="${esc(p.thumb)}" alt="" style="width:52px;height:52px;border-radius:10px;object-fit:cover;flex-shrink:0" onerror="this.style.display='none'">` : ""}
-          <div style="flex:1;min-width:0"><div class="convtag">📌 Your comment${fresh ? ` · <b>${fresh} new</b>` : ""}</div>
-            <div class="selectable" style="font-weight:700;margin:4px 0 2px">${esc(p.text)}</div>
-            <div class="hint">${others.length} repl${others.length === 1 ? "y" : "ies"} · ${fmtDT(p.at)}${p.permalink ? ` · <a href="${safeUrl(p.permalink)}" target="_blank" rel="noopener">Open post</a>` : ""}</div></div>
-        </div>
-        <div class="pinreplies">${p.replies.map((x, k) => `<div class="pinr${x.mine ? " mine" : ""}${x.new ? " new" : ""}${k < p.replies.length - 25 ? " old" : ""}" data-r="${x.id}" data-u="${esc(x.user)}">
-            <div class="row" style="justify-content:space-between;margin:0;gap:6px"><b>${x.mine ? "you" : "@" + esc(x.user)}${x.new ? ` <span class="newdot">new</span>` : ""}${x.answered ? ` <span class="hint">✓ replied</span>` : ""}</b><span class="hint">${x.at ? fmtDT(x.at) : ""}</span></div>
-            <div class="selectable">${esc(x.text)}</div>
+      const others = p.replies.filter((x) => !x.mine), fresh = others.filter((x) => x.new).length, isOpen = pinOpen.has(String(p.id));
+      return `<div class="card pincard${fresh ? " hasnew" : ""}${isOpen ? " open" : ""}" data-id="${p.id}" style="grid-column:1/-1">
+        <button class="pinhead" aria-expanded="${isOpen}">
+          ${p.thumb ? `<img src="${esc(p.thumb)}" alt="" onerror="this.style.display='none'">` : ""}
+          <span class="pinmain"><span class="convtag">📌 Your comment${fresh ? ` · <b>${fresh} new</b>` : ""}</span>
+            <span class="pintext">${esc(p.text)}</span>
+            <span class="hint">${others.length} repl${others.length === 1 ? "y" : "ies"} · ${fmtDT(p.at)}</span></span>
+          <span class="arr">▾</span></button>
+        <div class="pinreplies">${p.permalink ? `<a class="hint" href="${safeUrl(p.permalink)}" target="_blank" rel="noopener">↗ Open post</a>` : ""}${p.replies.map((x, k) => `<div class="pinr${x.mine ? " mine" : ""}${x.new ? " new" : ""}${k < p.replies.length - 25 ? " old" : ""}" data-r="${x.id}" data-u="${esc(x.user)}">
+            <div class="row" style="justify-content:space-between;margin:0;gap:6px"><b>${x.mine ? "you" : `<button class="linkbtn fanbtn" data-u="${esc(x.user)}">@${esc(x.user)}</button>`}${x.new ? ` <span class="newdot">new</span>` : ""}${x.answered ? ` <span class="hint">✓ replied</span>` : ""}</b><span class="hint">${x.at ? fmtDT(x.at) : ""}</span></div>
+            <div class="selectable">${esc(x.text)}</div>${x.en ? `<div class="tr">🌐 ${x.lang ? esc(x.lang) + " → " : ""}English: ${esc(x.en)}</div>` : ""}
             ${x.mine ? "" : `<button class="btn small rto" style="margin-top:4px">↩ Reply</button><div class="rbox" hidden></div>`}
           </div>`).join("")}
           ${p.replies.length > 25 ? `<button class="btn small showall">Show all ${p.replies.length}</button>` : ""}</div>
       </div>`;
     }).join("");
     box.querySelectorAll(".showall").forEach((b) => (b.onclick = () => { b.closest(".pinreplies").classList.add("all"); b.remove(); }));
+    box.querySelectorAll(".pinhead").forEach((h) => (h.onclick = () => {
+      const c = h.closest(".pincard"), on = !c.classList.contains("open");
+      c.classList.toggle("open", on); h.setAttribute("aria-expanded", on); on ? pinOpen.add(c.dataset.id) : pinOpen.delete(c.dataset.id);
+      if (on) { const n = c.querySelector(".pinr.new"); if (n) setTimeout(() => n.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" }), 60); }
+    }));
+    box.querySelectorAll(".fanbtn").forEach((x) => (x.onclick = () => openFan(x.dataset.u)));
     box.querySelectorAll(".pinr .rto").forEach((b) => (b.onclick = () => {
       const row = b.closest(".pinr"), card = b.closest(".pincard"), rb = row.querySelector(".rbox"), u = row.dataset.u;
       if (!rb.hidden) { rb.hidden = true; return; }
@@ -1124,8 +1135,115 @@ export function setupAuto(root, menu) {
     // you've seen them now: the number on the tab goes away (the "new" marks stay until you leave the tab)
     if (r.unread) api("POST", `/api/auto/pinned/seen?${q}`).then(() => { const n = root.querySelector(".pinn"); if (n) n.textContent = ""; }).catch(() => {});
   }
+  // a card changed in place (Post now -> countdown): draw it again where it is
+  function redraw(el, items, r) {
+    const k = items.findIndex((x) => String(x.id) === String(r.id)); if (k >= 0) items[k] = r;
+    const tmp = document.createElement("div"); tmp.innerHTML = card(r); const n = tmp.firstElementChild;
+    el.replaceWith(n); bindCard(n, items); pop(n);
+  }
+  function addForeignIdea(el, it, reply, mean) {
+    const box = el.querySelector(".fxideas"), at = it.user ? "@" + it.user + " " : "";
+    if (!box.querySelector(".trh")) box.insertAdjacentHTML("afterbegin", `<div class="trh">💡 Ideas in ${esc(it.langName)} - tap one to use it</div>`);
+    const b = document.createElement("button"); b.className = "altbtn fx";
+    b.innerHTML = `<span>${esc(String(reply).replace(/^@[\w.]+\s*/, ""))}</span><small>🌐 English: ${esc(String(mean || "(no English yet)").replace(/^@[\w.]+\s*/, ""))}</small>`;
+    b.onclick = () => {
+      el.querySelector(".rtext").value = at + String(reply).replace(/^@[\w.]+\s*/, "");
+      const en = el.querySelector(".entext"), mn = el.querySelector(".means");
+      if (en && mean) en.value = String(mean).replace(/^@[\w.]+\s*/, "");
+      if (mn) mn.textContent = "Idea used ✓ - the reply above is what gets posted"; pop(el);
+    };
+    box.appendChild(b);
+  }
+  // ✨ approve similar ones together + ▶ review mode (top of Needs OK)
+  async function paintSimbar() {
+    const bar = $(".simbar"), t0 = tab;
+    bar.innerHTML = `<button class="btn small rvgo">▶ Review mode</button>`;
+    bar.querySelector(".rvgo").onclick = reviewMode;
+    try {
+      const g = await api("GET", `/api/auto/similar?${profiles.q()}`); if (tab !== t0) return;
+      for (const grp of g.groups) bar.insertAdjacentHTML("beforeend", `<button class="btn small simgo" data-k="${esc(grp.key)}">✨ ${grp.items.length} × ${esc(grp.title)} · approve together</button>`);
+      bar.querySelectorAll(".simgo").forEach((b) => (b.onclick = () => approveTogether(g.groups.find((x) => x.key === b.dataset.k))));
+    } catch (e) { /* the button is just not shown */ }
+  }
+  function approveTogether(grp) {
+    const S = panel(`✨ ${esc(grp.title)}`, `<p class="hint">Each one keeps its own reply (a repeat gets one of its other ideas). Untick any you'd rather check yourself. They go out after 2 minutes, one at a time - you can Undo.</p>
+      ${grp.items.map((i) => `<label class="togrow"><input type="checkbox" checked value="${esc(i.id)}"><span><b>@${esc(i.user)}</b> ${i.fan && i.fan.tier && i.fan.tier !== "new" ? (i.fan.tier === "super" ? "💎" : "⭐") : ""} <span class="selectable">${ctext(i.text, null, i.user, null)}</span><span class="fme">↳ ${esc(String(i.reply).replace(/^@[\w.]+\s*/, ""))}</span></span></label>`).join("")}
+      <div class="stickyacts"><button class="btn primary goall">✓ Approve ${grp.items.length}</button></div>`);
+    const boxes = () => [...S.body.querySelectorAll(".togrow input:checked")].map((x) => x.value), go = S.body.querySelector(".goall");
+    S.body.querySelectorAll(".togrow input").forEach((x) => (x.onchange = () => { const n = boxes().length; go.textContent = `✓ Approve ${n}`; go.disabled = !n; }));
+    go.onclick = async () => {
+      go.disabled = true; go.textContent = "Approving…";
+      try {
+        const r = await inLine(() => api("POST", `/api/auto/approve-many?${profiles.q()}`, { ids: boxes() }));
+        S.close(); status(); load();
+        undoBar(`✓ Approved ${r.approved} - they go out after 2 min`, async () => { for (const id of r.ids) await inLine(() => api("POST", `/api/auto/items/${id}/unapprove?${profiles.q()}`)); status(); load(); });
+      } catch (e) { alert(e.message); go.disabled = false; go.textContent = `✓ Approve ${boxes().length}`; }
+    };
+  }
+  // ▶ review mode: one card at a time, full screen - ✓ / ✗ / Later, or swipe
+  async function reviewMode() {
+    const S = panel("▶ Review mode", SKELETON, { full: true, onClose: () => { status(); if (tab === "review") load(); } });
+    let list = [];
+    try { list = (await api("GET", `/api/auto/items?tab=review&limit=50&${profiles.q()}`)).data.filter((i) => !i.aiPending && !i.langPending); }
+    catch (e) { S.body.innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
+    let k = 0, done = 0;
+    const strip = (x) => String(x || "").replace(/^@[\w.]+\s*/, "");
+    const paint = () => {
+      if (k >= list.length) {
+        S.body.innerHTML = emptyBox(`${done ? `${done} done · ` : ""}All caught up 🎉`) + `<div class="row" style="justify-content:center"><button class="btn primary rvclose">Close</button></div>`;
+        S.body.querySelector(".rvclose").onclick = S.close; return;
+      }
+      const i = list[k], ideas = [...(i.alts || []), ...(i.ruleReply && i.ruleReply !== i.reply ? [i.ruleReply] : [])];
+      S.body.innerHTML = `<div class="rvtop"><span>${k + 1} of ${list.length}</span><div class="rvbar"><div style="width:${(k / list.length) * 100}%"></div></div></div>
+        <div class="card rvcard">
+          <div class="ahead"><button class="auser fanbtn" data-u="${esc(i.user)}">@${esc(i.user)}</button><span class="hint ameta">${i.ai ? `<span class="aibadge">${aiTag(i.ai)}</span> ` : ""}${fmtDT(i.at)}</span></div>
+          ${whyTags(i)}<div>${fanTag({ ...i, followAsk: null })}${i.followAsk ? `<span class="fantag ask">💌 has a follow line</span>` : ""}${i.conv ? `<span class="convtag">🗨️ round ${i.round || 2}/3</span>` : ""}</div>
+          ${(i.conv || i.thread) && i.history && i.history.length ? `<div class="convh">${i.history.map((m, n) => `<div class="${m.fromMe ? "me" : ""}"><b>${m.fromMe ? "you" : "@" + esc(m.user || "")}</b> ${esc(m.text || "") || "(GIF / sticker)"}${i.histEn && i.histEn[n] && i.histEn[n] !== m.text ? `<div class="tr">↳ ${esc(i.histEn[n])}</div>` : ""}</div>`).join("")}</div>` : ""}
+          <div class="rvtext selectable">${ctext(i.text, i.permalink, i.user, i.at)}</div>
+          ${i.langName && i.en ? `<div class="trbox"><div class="trh">🌐 ${esc(i.langName)} → English</div>${esc(i.en)}</div>` : ""}
+          ${i.langName ? `<div class="trh lbl">💬 Reply in ${esc(i.langName)} - this is what gets posted</div>` : ""}
+          <textarea class="inp rtext" rows="3">${esc(i.reply || "")}</textarea>
+          ${i.langName && i.means ? `<div class="hint">🌐 English: ${esc(strip(i.means))}</div>` : ""}
+          ${ideas.length && !i.langName ? `<div class="alts"><div class="trh">💡 Or tap one:</div>${ideas.map((a) => `<button class="altbtn">${esc(strip(a))}</button>`).join("")}</div>` : ""}
+          ${i.permalink ? `<a class="btn small ghost" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener">↗ Open post</a>` : ""}
+        </div>
+        <div class="rvacts"><button class="btn no">✗ Skip</button><button class="btn ghost later">Later</button><button class="btn primary ok">✓ Approve</button></div>
+        <p class="hint" style="text-align:center">Swipe the card → to approve, ← to skip.</p>`;
+      const c = S.body.querySelector(".rvcard"), rt = c.querySelector(".rtext");
+      c.querySelector(".fanbtn").onclick = () => openFan(i.user);
+      c.querySelectorAll(".altbtn").forEach((x) => (x.onclick = () => { const old = strip(rt.value); rt.value = (i.user ? "@" + i.user + " " : "") + x.textContent; x.textContent = old; }));
+      const next = (dir) => {
+        const go = () => { k++; paint(); };
+        if (still() || !dir) return go();
+        Promise.race([c.animate([{ transform: "none", opacity: 1 }, { transform: `translateX(${dir * 110}%) rotate(${dir * 8}deg)`, opacity: 0 }], { duration: 260, easing: "ease-in", fill: "forwards" }).finished, new Promise((r) => setTimeout(r, 350))]).then(go);
+      };
+      const send = (name, body, dir) => {
+        const id = i.id, who = i.user;
+        inLine(() => api("POST", `/api/auto/items/${id}/${name}?${profiles.q()}`, body))
+          .then((r) => { if (name === "approve" && r && r.holdUntil) undoBar(`✓ Approved @${who}`, () => inLine(() => api("POST", `/api/auto/items/${id}/unapprove?${profiles.q()}`))); })
+          .catch((e) => alert(`@${who}: ${e.message}`));
+        done++; next(dir);
+      };
+      S.body.querySelector(".ok").onclick = () => { if (!rt.value.trim()) return rt.focus(); send("approve", { reply: rt.value }, 1); };
+      S.body.querySelector(".no").onclick = () => send("skip", {}, -1);
+      S.body.querySelector(".later").onclick = () => next(0);
+      if (!still()) {
+        let x0 = null, y0 = 0, dx = 0, side = false;
+        c.addEventListener("touchstart", (e) => { if (e.target.closest("textarea, button, a, .selectable, .convh")) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; side = false; }, { passive: true });
+        c.addEventListener("touchmove", (e) => {
+          if (x0 == null) return; const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+          if (!side) { if (Math.abs(my) > 12) { x0 = null; return; } if (Math.abs(mx) > 14) side = true; else return; }
+          dx = mx; c.style.transition = "none"; c.style.transform = `translateX(${dx}px) rotate(${dx / 60}deg)`; c.classList.toggle("swr", dx > 40); c.classList.toggle("swl", dx < -40);
+        }, { passive: true });
+        const end = () => { if (x0 == null) return; x0 = null; c.style.transition = "transform .2s ease"; c.style.transform = ""; c.classList.remove("swr", "swl");
+          if (dx > 110) S.body.querySelector(".ok").click(); else if (dx < -110) S.body.querySelector(".no").click(); };
+        c.addEventListener("touchend", end); c.addEventListener("touchcancel", end);
+      }
+    };
+    paint();
+  }
   function load() {
-    lp?.stop(); $(".alist").innerHTML = ""; $(".tabhelp").innerHTML = `About this list${info(esc(HELP[tab]))}`;
+    lp?.stop(); $(".alist").innerHTML = ""; $(".simbar").innerHTML = ""; $(".tabhelp").innerHTML = `About this list${info(esc(HELP[tab]))}`;
     if (tab === "pinned") return loadPinned();
     // Replied tab: stays until you clear it (Clear all) or remove items one by one
     if (tab === "replied") {
@@ -1141,7 +1259,12 @@ export function setupAuto(root, menu) {
       (items) => {
         $(".alist").insertAdjacentHTML("beforeend", items.map(card).join(""));
         appear($(".alist").querySelectorAll(".aitem:not([data-on])"));
-        $(".alist").querySelectorAll(".aitem:not([data-on])").forEach((el) => {
+        $(".alist").querySelectorAll(".aitem:not([data-on])").forEach((el) => bindCard(el, items));
+        return items.length;
+      }, { empty: { review: "Nothing waiting for you 🎉", planned: "Nothing planned.", replied: "No replies yet.", hidden: "Nothing hidden.", skipped: "Nothing skipped." }[t], more: "Load more", auto: false });
+    if (t === "review") paintSimbar();
+  }
+  function bindCard(el, items) {
           el.dataset.on = 1;
           const id = el.dataset.id, op = (name, body) => inLine(() => api("POST", `/api/auto/items/${id}/${name}?${profiles.q()}`, body));
           const done = (msg) => { pop(el); el.style.transition = "opacity .3s"; el.style.opacity = 0.45; el.querySelectorAll("button,textarea").forEach((b) => (b.disabled = true)); el.insertAdjacentHTML("beforeend", `<div class="hint">${msg}</div>`); status(); };
@@ -1174,10 +1297,42 @@ export function setupAuto(root, menu) {
             try { const r = await call(); await gone; el.remove(); status(); if (!root.querySelector(".aitem")) load(); return r; }
             catch (e) { await gone; land(el, dest); throw e; }
           };
-          b(".ok", () => quick("planned", () => op("approve", { reply: el.querySelector(".rtext").value })));
+          b(".ok", async () => {
+            const r = await quick("planned", () => op("approve", { reply: el.querySelector(".rtext").value }));
+            if (r && r.holdUntil) undoBar(`✓ Approved @${r.user} - goes out after 2 min`, async () => { await inLine(() => api("POST", `/api/auto/items/${r.id}/unapprove?${profiles.q()}`)); status(); if (tab === "review") load(); });
+          });
           b(".no", async () => { const r = await quick("skipped", () => op(el.querySelector(".now") ? "cancel" : "skip")); if (r && r.fallback) setTimeout(() => { alert("Skipped ✓ - their next-best comment on this post was picked instead (see Planned / Needs OK)"); load(); }, 50); });
           // 12/12/2026: Planned -> Post now / Hide now: the card flies into the Replied / Hidden tab
-          b(".now", async () => { const hide = /hide/i.test(el.querySelector(".now").textContent); if (!confirm(hide ? "Hide this comment on Instagram now?" : "Post this on Instagram now?")) return; await quick(hide ? "hidden" : "replied", () => op("post-now")); });
+          b(".now", async () => {
+            const hide = /hide/i.test(el.querySelector(".now").textContent);
+            if (hide) { if (!confirm("Hide this comment on Instagram now?")) return; await quick("hidden", () => op("post-now")); return; }
+            if (!confirm("Post this on Instagram?\n\nIt goes out in 2 minutes - until then you can ↩ Undo on the card.")) return;
+            const r = await op("post-now");
+            if (r.action === "replied") { await slideOut(el); el.remove(); status(); return; }
+            redraw(el, items, r); flash("📤 Goes out in 2 minutes - Undo on the card");
+          });
+          // 21/12/2026: ↩ Undo (within 2 minutes) - back to Needs OK
+          b(".unap", async () => { await quick("review", () => op("unapprove")); flash("↩ Back in Needs OK"); });
+          // 21/12/2026: ✏️ Edit - Planned: changes the reply before it goes out; Replied: posts the new one and deletes the old one
+          b(".edit", async () => {
+            const box = el.querySelector(".editbox"), line = el.querySelector(".rl"); if (!box || !line) return;
+            if (!box.hidden) { box.hidden = true; return; }
+            const posted = !!el.querySelector(".undo");
+            box.hidden = false;
+            box.innerHTML = `<textarea class="inp etext" rows="2">${esc(line.textContent)}</textarea>
+              ${posted ? `<div class="hint">Instagram doesn't let apps change a posted reply - the app posts your new reply and deletes the old one (likes on the old one are lost).</div>` : ""}
+              <div class="row"><button class="btn small primary esave">${posted ? "Save & re-post" : "Save"}</button><button class="btn small ecancel">Cancel</button><span class="hint emsg"></span></div>`;
+            const ta = box.querySelector(".etext"); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+            box.querySelector(".ecancel").onclick = () => (box.hidden = true);
+            box.querySelector(".esave").onclick = async () => {
+              const v = ta.value.trim(); if (!v) return ta.focus();
+              if (posted && !confirm("Post the new reply on Instagram and delete the old one?")) return;
+              const btn = box.querySelector(".esave"); btn.disabled = true; btn.textContent = "Saving…";
+              try { const r = await op(posted ? "repost" : "edit", { reply: v }); line.textContent = r.reply; box.hidden = true; pop(el); flash(posted ? "✓ Re-posted" : "✓ Saved"); if (r.error) alert(r.error); }
+              catch (e) { btn.disabled = false; btn.textContent = posted ? "Save & re-post" : "Save"; box.querySelector(".emsg").textContent = e.message; }
+            };
+          });
+          el.querySelectorAll(".fanbtn").forEach((x) => (x.onclick = () => openFan(x.dataset.u)));
           b(".undo", async () => { if (!confirm("Delete this reply from Instagram?")) return; await op("undo"); done("Reply deleted ✓"); });
           b(".unhide", async () => { await op("unhide"); done("Unhidden ✓"); });
           // 18/12/2026: they already follow you -> the follow line comes out of the reply
@@ -1196,6 +1351,10 @@ export function setupAuto(root, menu) {
             try {
               const d = await api("POST", "/api/ai/draft", { kind: "comment", text: it ? it.text : "", user: it ? it.user : "", history: it && it.history ? it.history : [], ...(it && it.langName ? { lang: it.langName, en: it.en } : {}),
                 avoid: [el.querySelector(".rtext").value, ...items.filter((x) => it && x.media === it.media && x.id !== it.id && x.reply).map((x) => x.reply)].slice(0, 20) });
+              if (!d.ask && it && it.langName && el.querySelector(".fxideas")) {     // 21/12/2026: another language - the idea comes with its English meaning
+                let mean = d.means; if (!mean) mean = (await api("POST", "/api/ai/translate", { text: d.reply, to: "English" }).catch(() => ({ text: "" }))).text;
+                addForeignIdea(el, it, d.reply, mean); return;
+              }
               el.querySelector(".rtext").value = d.ask ? el.querySelector(".rtext").value : `${it && it.user ? "@" + it.user + " " : ""}${d.reply}${it && it.followAsk && !d.reply.includes(it.followAsk) ? " " + it.followAsk : ""}`;
               if (!d.ask && d.means && el.querySelector(".entext")) { el.querySelector(".entext").value = d.means.replace(/^@[\w.]+\s*/, ""); el.querySelector(".means").textContent = ""; }
               if (d.ask) alert(`Gemma thinks you should answer this one yourself: ${d.reason}`);
@@ -1237,9 +1396,6 @@ export function setupAuto(root, menu) {
               en.focus(); en.scrollIntoView({ block: "center", behavior: "smooth" });
             } else el.querySelector(".rtext").value = it.ruleReply;
           });
-        });
-        return items.length;
-      }, { empty: { review: "Nothing waiting for you 🎉", planned: "Nothing planned.", replied: "No replies yet.", hidden: "Nothing hidden.", skipped: "Nothing skipped." }[t], more: "Load more", auto: false });
   }
   root.querySelectorAll(".segs button").forEach((b) => (b.onclick = () => {
     tab = b.dataset.tab; root.querySelectorAll(".segs button").forEach((x) => x.classList.toggle("on", x === b)); load();
@@ -1477,27 +1633,36 @@ export function setupFans(root, menu) {
   const pl = (k) => `${k} post${k === 1 ? "" : "s"}`;
   const ago = (t) => { const dd = Math.floor((Date.now() - t) / 864e5); return dd <= 0 ? "today" : dd === 1 ? "yesterday" : `${dd} days ago`; };
   const prof = (u) => `https://www.instagram.com/${encodeURIComponent(u)}/`;
-  const person = (x, sub, i = 0, mx = 0) => `<a class="fanp" href="${prof(x.user)}" target="_blank" rel="noopener" style="--d:${i * 40}ms">
+  const person = (x, sub, i = 0, mx = 0) => `<button class="fanp fanbtn" data-u="${esc(x.user)}" style="--d:${i * 40}ms">
       <span class="fb">${badge(x)}</span>
       <span class="fn"><b>@${esc(x.user)}</b><span class="hint">${sub}</span>${mx ? `<span class="ft"><span class="ff" style="--w:${(x.posts / mx) * 100}%"></span></span>` : ""}</span>
-      ${mx ? `<span class="fc">${x.posts}</span>` : ""}</a>`;
+      ${mx ? `<span class="fc">${x.posts}</span>` : ""}</button>`;
   function paint() {
     const F = data, box = $(".fcontent");
     if (!F) { box.innerHTML = `<div class="card"><p class="hint">Loading...</p></div>`; return; }
     if (!F.built) { box.innerHTML = `<div class="card"><div class="hint">Reading all your posts to find your fans - this takes a few minutes the first time. Pull down or tap Refresh later.</div></div>`; return; }
     const f = filter.trim().toLowerCase().replace(/^@/, ""), match = (x) => !f || x.user.toLowerCase().includes(f);
-    const top = F.top.filter((x) => x.posts >= 2), mx = Math.max(1, ...top.map((x) => x.posts));
+    const top = F.top.filter((x) => x.posts >= 2), mx = Math.max(1, ...top.map((x) => x.posts)), L = F.levels || { r: 8, s: 15 };
     const sec = (title, tip, arr, render, empty) => `<div class="card"><div class="ctitle">${title}${tip ? info(tip) : ""}</div><div class="fanlist">${arr.length ? arr.map(render).join("") : `<div class="hint">${empty}</div>`}</div></div>`;
     box.innerHTML = `<div class="dtiles fantiles">
         <div class="dtile"><b>${F.superFans}</b><span>💎 super fans</span></div><div class="dtile"><b>${F.regulars}</b><span>⭐ regulars</span></div>
         <div class="dtile"><b>${F.newThisWeek}</b><span>🆕 new this week</span></div><div class="dtile"><b>${F.asked}</b><span>💌 asked to follow</span></div></div>
-      <div class="hint" style="margin:2px 2px 10px">${F.people.toLocaleString("en-IN")} people commented across ${F.posts} posts. 💎 = 15+ posts, ⭐ = 8+ posts. Tap a name to open their profile.</div>
+      <div class="hint" style="margin:2px 2px 10px">${F.people.toLocaleString("en-IN")} people commented across ${F.posts} posts. 💎 = ${L.s}+ posts, ⭐ = ${L.r}+ posts. Tap a name to see all their comments.</div>
       <input class="fsearch" type="search" placeholder="Find someone (username)" value="${esc(filter)}">
       ${sec("🏆 Top commenters", "<p>Who commented on the most of your posts. Fake / AI / spam people are never counted.</p>", top.filter(match), (x, i) => person(x, `${pl(x.posts)} · last ${ago(x.last)}`, i, mx), f ? "No one with that name in the top list." : "Nobody has commented on 2 or more posts yet.")}
       <div class="fgrid">
         ${sec("🆕 New this week", "<p>People who commented on your posts for the first time in the last 7 days.</p>", F.newest.filter(match), (x) => person(x, `first comment ${ago(x.first)}`), "Nobody new this week.")}
-        ${sec("💤 Regulars gone quiet", "<p>Regulars who haven't commented for 2 weeks or more.</p>", F.quiet.filter(match), (x) => person(x, `${pl(x.posts)} · last ${ago(x.last)}`), "Everyone is still around 🙌")}
-      </div>`;
+        ${sec("💤 Win-back list", "<p>Regulars who haven't commented for 2 weeks or more. When one of them comments again, the card shows 💤 and the AI's reply says it missed them.</p>", F.quiet.filter(match), (x) => person(x, `${pl(x.posts)} · last ${ago(x.last)}`), "Everyone is still around 🙌")}
+      </div>
+      <div class="card"><div class="ctitle">⚙️ Fan levels${info("<p>How many different posts someone must comment on to be a ⭐ regular or a 💎 super fan. Raise them as you grow. New cards use the new numbers at once.</p>")}</div>
+        <div class="row lvrow"><label>⭐ Regular from <input class="inp lvr" type="number" min="2" max="500" value="${L.r}"> posts</label><label>💎 Super fan from <input class="inp lvs" type="number" min="3" max="1000" value="${L.s}"> posts</label></div>
+        <div class="row"><button class="btn small primary lvsave">Save levels</button><span class="hint lvmsg"></span></div></div>`;
+    box.querySelectorAll(".fanbtn").forEach((b) => (b.onclick = () => openFan(b.dataset.u)));
+    box.querySelector(".lvsave").onclick = async () => {
+      const m = box.querySelector(".lvmsg"); m.textContent = "Saving…";
+      try { const r = await api("POST", `/api/auto/fans/levels?${profiles.q()}`, { regular: +box.querySelector(".lvr").value, super: +box.querySelector(".lvs").value }); flash(`✓ Saved - ⭐ ${r.levels.r}+ posts, 💎 ${r.levels.s}+ posts`); load(); }
+      catch (e) { m.textContent = e.message; }
+    };
     const inp = $(".fsearch"); inp.oninput = () => { filter = inp.value; const pos = inp.selectionStart; paint(); const n = $(".fsearch"); n.focus(); n.setSelectionRange(pos, pos); };
     countUp(box);
   }
@@ -1560,8 +1725,11 @@ function aiBox(st, s) {
     </details>`;
 }
 
+// 21/12/2026: why a card is near the top (smart order) and 📚 when your saved answer was used
+const whyTags = (i) => { const w = (i.why || []).filter((x) => /❓|🚀/.test(x)), f = (i.usedFacts || []).length ? [`📚 your answer: ${i.usedFacts.join(", ")}`] : [];
+  return w.length || f.length ? `<div class="whys">${[...w, ...f].map((x) => `<span class="whytag${/📚/.test(x) ? " fact" : ""}">${esc(x)}</span>`).join("")}</div>` : ""; };
 // 17/12/2026: ⭐ regulars / 💎 super fans / 🆕 first comment ever, and 💌 when the reply asks them to follow
-const fanTag = (i) => (i.fan ? `<span class="fantag ${i.fan.tier}">${i.fan.tier === "super" ? `💎 Super fan · ${i.fan.n} posts` : i.fan.tier === "regular" ? `⭐ Regular · ${i.fan.n} posts` : "🆕 First comment ever"}</span> ` : "") + (i.followAsk ? `<a class="fantag ask" href="https://www.instagram.com/${encodeURIComponent(i.user)}/" target="_blank" rel="noopener" title="Open their profile - if Instagram shows “Follows you” / “Follow back”, they already follow you">💌 asks to follow · check profile ↗</a> <button class="btn small nofol">✓ Already follows me</button> ` : "");
+const fanTag = (i) => (i.fan ? `<span class="fantag ${i.fan.tier}">${i.fan.tier === "super" ? `💎 Super fan · ${i.fan.n} posts` : i.fan.tier === "regular" ? `⭐ Regular · ${i.fan.n} posts` : "🆕 First comment ever"}</span> ${i.fan.back ? `<span class="fantag back">💤 back after ${i.fan.back} days</span> ` : ""}` : "") + (i.followAsk ? `<a class="fantag ask" href="https://www.instagram.com/${encodeURIComponent(i.user)}/" target="_blank" rel="noopener" title="Open their profile - if Instagram shows “Follows you” / “Follow back”, they already follow you">💌 asks to follow · check profile ↗</a> <button class="btn small nofol">✓ Already follows me</button> ` : "");
 const chartBox = (title, sub, c, more = "") => `<div class="cwrap"><div class="ctitle">${title}${more ? info(more) : ""}</div>${sub ? `<div class="hint">${sub}</div>` : ""}<div class="cplot">${c.svg}<div class="ctip" hidden></div></div></div>`;
 
 export function setupDashboard(root, menu, go = () => {}) {
@@ -1715,4 +1883,136 @@ export function setupDashboard(root, menu, go = () => {}) {
   $(".dref").onclick = () => load(true);
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) load(); });
   return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); load(); }, refresh: () => load(true) };
+}
+
+// ---------------------------------------------------------------- 21/12/2026: Part 2 - shared pieces
+// a bottom sheet for anything (fan page, review mode, approve-together list); full = the whole screen
+function panel(title, html = "", { onClose, full = false } = {}) {
+  const el = document.createElement("div"); el.className = "asheet xsheet" + (full ? " full" : "");
+  el.innerHTML = `<div class="sheetbg"></div><div class="sheetbox" role="dialog" aria-label="${esc(String(title).replace(/<[^>]+>/g, ""))}"><div class="sheethead"><span class="grab"></span><b>${title}</b><button class="sheetx" aria-label="Close">✕</button></div><div class="sbody">${html}</div></div>`;
+  document.body.appendChild(el); document.body.classList.add("noscroll");
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add("open")));
+  let shut = false;
+  const close = () => {
+    if (shut) return; shut = true; el.classList.remove("open");
+    setTimeout(() => { el.remove(); document.body.classList.toggle("noscroll", !!document.querySelector(".asheet.open")); }, 280);
+    if (onClose) onClose();
+  };
+  el.querySelector(".sheetx").onclick = el.querySelector(".sheetbg").onclick = close;
+  { let y0 = null; const head = el.querySelector(".sheethead");
+    head.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
+    head.addEventListener("touchmove", (e) => { if (y0 != null && e.touches[0].clientY - y0 > 70) { y0 = null; close(); } }, { passive: true }); }
+  return { el, body: el.querySelector(".sbody"), close };
+}
+// "✓ Approved · ↩ Undo" at the bottom for a few seconds (the card in Planned keeps its own Undo for the full 2 minutes)
+function undoBar(text, onUndo, ms = 12000) {
+  document.querySelectorAll(".undobar").forEach((x) => x.remove());
+  const d = document.createElement("div"); d.className = "undobar"; d.setAttribute("role", "status");
+  d.innerHTML = `<span>${esc(text)}</span><button class="btn small">↩ Undo</button>`;
+  document.body.appendChild(d);
+  const t = setTimeout(() => d.remove(), ms);
+  d.querySelector("button").onclick = async (e) => {
+    e.target.disabled = true; e.target.textContent = "…";
+    try { await onUndo(); clearTimeout(t); d.querySelector("span").textContent = "Undone ✓ - back in Needs OK"; d.querySelector("button").remove(); setTimeout(() => d.remove(), 2500); }
+    catch (x) { alert(x.message); e.target.disabled = false; e.target.textContent = "↩ Undo"; }
+  };
+}
+// ⏳ countdowns on Planned cards ("goes out in 1:42")
+const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${p2(s % 60)}`; };
+if (!window.__cdTimer) window.__cdTimer = setInterval(() => document.querySelectorAll(".holdline[data-until]").forEach((h) => {
+  const left = +h.dataset.until - Date.now(), b = h.querySelector(".cd");
+  if (left > 0) { if (b) b.textContent = mmss(left); return; }
+  h.removeAttribute("data-until");
+  h.innerHTML = h.dataset.now ? "📤 Going out now - check Replied in a minute" : "✓ Undo time over - it goes out at its turn (✗ Cancel still works)";
+}), 1000);
+const holdLine = (i) => (i.action === "planned" && i.holdUntil && i.holdUntil > Date.now()
+  ? `<div class="holdline" data-until="${i.holdUntil}"${i.postNow ? ' data-now="1"' : ""}>${i.postNow ? "📤 Posting in" : "⏳ Undo time:"} <b class="cd">${mmss(i.holdUntil - Date.now())}</b> <button class="btn small unap">↩ Undo</button></div>`
+  : i.action === "planned" && i.postNow ? `<div class="holdline">📤 Going out now - check Replied in a minute</div>` : "");
+
+// 👤 fan page - tap any @name on a card or in Fans
+const tierTxt = (t, L) => (t === "super" ? `💎 Super fan (${L ? L.s : 15}+ posts)` : t === "regular" ? `⭐ Regular (${L ? L.r : 8}+ posts)` : "🙂 Commenter");
+const ACT_TXT = { review: "waiting in Needs OK", planned: "planned", "hide-planned": "will be hidden", replied: "replied", undone: "reply deleted", hidden: "hidden", unhidden: "unhidden", skipped: "skipped", rejected: "skipped by you", failed: "failed" };
+async function openFan(user) {
+  const S = panel(`👤 @${esc(user)}`, SKELETON);
+  try {
+    const f = await api("GET", `/api/auto/fan?user=${encodeURIComponent(user)}&${profiles.q()}`);
+    const days = (t) => { const d = Math.floor((Date.now() - t) / 864e5); return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`; };
+    const postBox = (p, label) => (p && (p.thumb || p.permalink) ? `<a class="fpost" href="${safeUrl(p.permalink)}" target="_blank" rel="noopener">${p.thumb ? `<img src="${esc(p.thumb)}" alt="" onerror="this.style.visibility='hidden'">` : `<span class="fpi">🖼️</span>`}<span>${label}${p.at ? `<small>${fmtD(p.at)}</small>` : ""}</span></a>` : "");
+    S.body.innerHTML = `<div class="fanhead">
+        <div class="fbig">${f.tier === "super" ? "💎" : f.tier === "regular" ? "⭐" : "🙂"}</div>
+        <div><b>${f.known ? tierTxt(f.tier, f.levels) : "No comments found yet"}</b>
+          ${f.known ? `<div class="hint">Commented on <b>${f.posts}</b> post${f.posts === 1 ? "" : "s"} · first ${fmtD(f.first)} · last ${days(f.last)}</div>` : ""}
+          ${f.known && f.tier && f.quietDays >= 14 ? `<div class="fantag back">💤 quiet for ${f.quietDays} days - the next reply will say “missed you”</div>` : ""}
+          ${f.blocked ? `<div class="hint" style="color:var(--bad)">Wrote something that got hidden (fake / AI / spam) - never counted as a fan.</div>` : ""}</div></div>
+      <div class="row"><a class="btn small" href="https://www.instagram.com/${encodeURIComponent(user)}/" target="_blank" rel="noopener">Open Instagram profile ↗</a></div>
+      ${f.firstPost || f.lastPost ? `<div class="fposts">${postBox(f.firstPost, "First post they commented on")}${postBox(f.lastPost, "Latest post they commented on")}</div>` : ""}
+      ${(f.now || []).length ? `<div class="ctitle" style="margin-top:12px">In your lists now</div>${f.now.map((x) => `<div class="fcm"><div class="selectable">${ctext(x.text, x.permalink, user, x.at)}</div><div class="hint">${esc(ACT_TXT[x.action] || x.action)}${x.at ? ` · ${fmtDT(x.at)}` : ""}</div>${x.reply ? `<div class="fme">↳ ${esc(x.reply)}</div>` : ""}</div>`).join("")}` : ""}
+      <div class="ctitle" style="margin-top:12px">Their comments ${f.known ? info("<p>The last 8 comments the helper has read from them, newest first, with your reply under each. Older ones are counted in the post number but not kept.</p>") : ""}</div>
+      ${(f.comments || []).length ? f.comments.map((c) => `<div class="fcm"><div class="selectable">${ctext(c.text, null, user, c.at)}</div><div class="hint">${fmtDT(c.at)}</div>${c.mine ? `<div class="fme">↳ you: ${esc(c.mine)}</div>` : `<div class="hint">no reply from you</div>`}</div>`).join("") : `<p class="hint">Nothing kept yet - their comments show up here from the next check (the full list fills on Monday's learning run).</p>`}`;
+  } catch (e) { S.body.innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
+}
+
+// ⚙️ settings sheet: 📚 saved answers, 🛡️ your word list, ✍️ learned from your edits (each loads when you open it)
+function partTwoSettings(box) {
+  box.insertAdjacentHTML("beforeend", `
+    <details class="xsec ans"><summary>📚 Saved answers <span class="arr">▾</span></summary><div class="xin"></div></details>
+    <details class="xsec wrd"><summary>🛡️ Your word list <span class="arr">▾</span></summary><div class="xin"></div></details>
+    <details class="xsec edt"><summary>✍️ Learned from your edits <span class="arr">▾</span></summary><div class="xin"></div></details>`);
+  const q = () => profiles.q();
+  const ans = box.querySelector(".ans"), wrd = box.querySelector(".wrd"), edt = box.querySelector(".edt");
+  ans.ontoggle = async () => {
+    if (!ans.open) return; const x = ans.querySelector(".xin"); x.innerHTML = `<p class="hint">Loading…</p>`;
+    let list = [];
+    try { list = (await api("GET", `/api/auto/answers?${q()}`)).answers; } catch (e) { x.innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
+    const row = (a) => `<div class="ansrow"><div class="row" style="margin:0;gap:6px"><input class="inp atopic" placeholder="Topic, e.g. location" value="${esc(a.topic || "")}"><button class="btn small adel" aria-label="Delete">🗑</button></div>
+        <input class="inp awords" placeholder="Words people use, with commas: where, location, kaha" value="${esc(a.words || "")}">
+        <textarea class="inp aans" rows="2" placeholder="The true answer, e.g. Goa, Calangute beach">${esc(a.a || "")}</textarea></div>`;
+    const paint = () => {
+      x.innerHTML = `<p class="hint">Questions people ask again and again. When a comment has one of the words, the AI answers with your fact, in your style. The card shows 📚.</p>
+        <div class="anslist">${list.map(row).join("")}</div>
+        <div class="row"><button class="btn small aadd">+ Add answer</button><button class="btn small primary asave">Save</button><span class="hint amsg2"></span></div>`;
+      const read = () => [...x.querySelectorAll(".ansrow")].map((r) => ({ topic: r.querySelector(".atopic").value, words: r.querySelector(".awords").value, a: r.querySelector(".aans").value }));
+      x.querySelector(".aadd").onclick = () => { list = [...read(), { topic: "", words: "", a: "" }]; paint(); x.querySelector(".ansrow:last-child .atopic").focus(); };
+      x.querySelectorAll(".adel").forEach((b, k) => (b.onclick = () => { list = read(); list.splice(k, 1); paint(); }));
+      x.querySelector(".asave").onclick = async () => {
+        const m = x.querySelector(".amsg2"); m.textContent = "Saving…";
+        try { list = (await api("POST", `/api/auto/answers?${q()}`, { answers: read() })).answers; paint(); flash(`✓ Saved ${list.length} answer${list.length === 1 ? "" : "s"}`); }
+        catch (e) { m.textContent = e.message; }
+      };
+    };
+    paint();
+  };
+  wrd.ontoggle = async () => {
+    if (!wrd.open) return; const x = wrd.querySelector(".xin"); x.innerHTML = `<p class="hint">Loading…</p>`;
+    let W;
+    try { W = await api("GET", `/api/auto/words?${q()}`); } catch (e) { x.innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
+    const chips = (k) => (W[k] || []).map((w, n) => `<span class="wchip">${esc(w)}<button data-k="${k}" data-n="${n}" aria-label="Remove">✕</button></span>`).join("") || `<span class="hint">none yet</span>`;
+    const paint = () => {
+      x.innerHTML = `<p class="hint">Whole words or short phrases, any language. Applies to new comments from now on.</p>
+        <div class="trh">🙈 Always hide</div><div class="wchips"><span class="wchip fixed">AI</span><span class="wchip fixed">fake</span><span class="wchip fixed">spam / bots</span>${chips("hide")}</div>
+        <div class="row" style="margin-top:6px"><input class="inp whi" placeholder="Add a word to hide"><button class="btn small wadd" data-k="hide">Add</button></div>
+        <div class="trh" style="margin-top:10px">✋ Always needs my OK</div><div class="wchips">${chips("ok")}</div>
+        <div class="row" style="margin-top:6px"><input class="inp wok" placeholder="Add a word that always waits for you"><button class="btn small wadd" data-k="ok">Add</button></div>
+        <p class="hint">⚠️ Troll alert is on: if one post gets 3 or more rude comments within an hour, you get one notification (7:45 AM - 10 PM).</p>`;
+      const save = async () => { try { W = { ...W, ...(await api("POST", `/api/auto/words?${q()}`, { hide: W.hide, ok: W.ok })) }; flash("✓ Word list saved"); } catch (e) { alert(e.message); } paint(); };
+      x.querySelectorAll(".wchip button").forEach((b) => (b.onclick = () => { W[b.dataset.k].splice(+b.dataset.n, 1); save(); }));
+      x.querySelectorAll(".wadd").forEach((b) => (b.onclick = () => {
+        const inp = x.querySelector(b.dataset.k === "hide" ? ".whi" : ".wok"), v = inp.value.trim().toLowerCase();
+        if (!v) return inp.focus();
+        W[b.dataset.k] = [...new Set([...(W[b.dataset.k] || []), v])]; save();
+      }));
+      x.querySelectorAll(".whi,.wok").forEach((inp) => (inp.onkeydown = (e) => { if (e.key === "Enter") inp.nextElementSibling.click(); }));
+    };
+    paint();
+  };
+  edt.ontoggle = async () => {
+    if (!edt.open) return; const x = edt.querySelector(".xin"); x.innerHTML = `<p class="hint">Loading…</p>`;
+    const paint = (E) => {
+      x.innerHTML = `<p class="hint">When you change the AI's reply before ✓, it remembers your version and writes more like you. The closest ones are shown to the AI each time.</p>
+        ${E.length ? E.map((e) => `<div class="edrow"><div class="hint">On “${esc(e.c)}”</div><div class="eddraft">AI: ${esc(e.a)}</div><div class="edmine">You: ${esc(e.m)}</div><button class="btn small edx" data-at="${e.at}">Forget</button></div>`).join("") + `<div class="row"><button class="btn small edall">Forget all</button></div>` : `<p class="hint">Nothing yet - edit a reply in Needs OK and approve it.</p>`}`;
+      x.querySelectorAll(".edx").forEach((b) => (b.onclick = async () => { try { paint((await api("POST", `/api/auto/edits?${q()}`, { at: b.dataset.at })).edits); } catch (e) { alert(e.message); } }));
+      const all = x.querySelector(".edall"); if (all) all.onclick = async () => { if (!confirm("Forget all your learned edits?")) return; try { paint((await api("POST", `/api/auto/edits?${q()}`, { all: true })).edits); } catch (e) { alert(e.message); } };
+    };
+    try { paint((await api("GET", `/api/auto/edits?${q()}`)).edits); } catch (e) { x.innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
+  };
 }
