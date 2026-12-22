@@ -689,6 +689,17 @@
   .whys { display:flex; flex-wrap:wrap; gap:4px; margin:4px 0 2px; }
   .whytag { font-size:11px; font-weight:700; padding:1px 7px; border-radius:9px; background:rgba(62,207,142,.13); color:#6ee7b7; }
   .whytag.fact { background:rgba(34,211,238,.12); color:#67e8f9; }
+  /* v79: 🧠 fan memory */
+  .whytag.mem { background:rgba(167,139,250,.15); color:#c4b5fd; }
+  .memcard { margin-top:12px; }
+  .membox.busy { opacity:.55; pointer-events:none; }
+  .memln { display:flex; gap:8px; align-items:flex-start; padding:7px 0; border-bottom:1px solid var(--line); }
+  .memln .mi { flex:0 0 auto; font-size:16px; line-height:20px; }
+  .memln .mt { flex:1; min-width:0; overflow-wrap:anywhere; font-size:14px; }
+  .memln.own .mt { color:#c4b5fd; }
+  .memcard .row { flex-wrap:nowrap; } .memcard .row .inp { flex:1; min-width:0; width:auto; }
+  .fanp.prom { display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; }
+  .fanp.prom .pt { overflow-wrap:anywhere; }
   .fantag.back { background:rgba(251,146,60,.15); color:#fdba74; }
   .holdline { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:8px 0 2px; padding:7px 10px; border-radius:10px; background:rgba(124,140,255,.12); font-size:13px; }
   .holdline .cd { font-variant-numeric:tabular-nums; }

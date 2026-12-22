@@ -1650,6 +1650,7 @@ export function setupFans(root, menu) {
       <div class="hint" style="margin:2px 2px 10px">${F.people.toLocaleString("en-IN")} people commented across ${F.posts} posts. 💎 = ${L.s}+ posts, ⭐ = ${L.r}+ posts. Tap a name to see all their comments.</div>
       <input class="fsearch" type="search" placeholder="Find someone (username)" value="${esc(filter)}">
       ${sec("🏆 Top commenters", "<p>Who commented on the most of your posts. Fake / AI / spam people are never counted.</p>", top.filter(match), (x, i) => person(x, `${pl(x.posts)} · last ${ago(x.last)}`, i, mx), f ? "No one with that name in the top list." : "Nobody has commented on 2 or more posts yet.")}
+      ${(F.promises || []).length ? sec("🤝 Things you said you'd do", "<p>Promises the app noticed in your replies (like “I'll try red next time”). When a new post's caption has the same words - or you tap ✅ Did it on their page - their next comment there gets a reply saying it's for them.</p><p>Also a handy list of post ideas.</p>", F.promises.filter(match), (x) => `<button class="fanp fanbtn prom" data-u="${esc(x.user)}"><span class="pn">@${esc(x.user)}</span><span class="pt">${esc(x.t)}</span><span class="hint">${x.told ? "✅ done" : x.post ? "✅ kept by a post" : "⏳ " + ago(x.at)}</span></button>`, "No one with that name.") : ""}
       <div class="fgrid">
         ${sec("🆕 New this week", "<p>People who commented on your posts for the first time in the last 7 days.</p>", F.newest.filter(match), (x) => person(x, `first comment ${ago(x.first)}`), "Nobody new this week.")}
         ${sec("💤 Win-back list", "<p>Regulars who haven't commented for 2 weeks or more. When one of them comments again, the card shows 💤 and the AI's reply says it missed them.</p>", F.quiet.filter(match), (x) => person(x, `${pl(x.posts)} · last ${ago(x.last)}`), "Everyone is still around 🙌")}
@@ -1726,8 +1727,10 @@ function aiBox(st, s) {
 }
 
 // 21/12/2026: why a card is near the top (smart order) and 📚 when your saved answer was used
+// 22/12/2026: 🧠 the reply uses something the app remembers about them, 🤝 this post keeps what you promised them
 const whyTags = (i) => { const w = (i.why || []).filter((x) => /❓|🚀/.test(x)), f = (i.usedFacts || []).length ? [`📚 your answer: ${i.usedFacts.join(", ")}`] : [];
-  return w.length || f.length ? `<div class="whys">${[...w, ...f].map((x) => `<span class="whytag${/📚/.test(x) ? " fact" : ""}">${esc(x)}</span>`).join("")}</div>` : ""; };
+  const m = i.memPromise ? ["🤝 your promise - this post"] : i.usedMemory ? ["🧠 remembers them"] : [];
+  return w.length || f.length || m.length ? `<div class="whys">${[...w, ...f, ...m].map((x) => `<span class="whytag${/📚/.test(x) ? " fact" : /🧠|🤝/.test(x) ? " mem" : ""}">${esc(x)}</span>`).join("")}</div>` : ""; };
 // 17/12/2026: ⭐ regulars / 💎 super fans / 🆕 first comment ever, and 💌 when the reply asks them to follow
 const fanTag = (i) => (i.fan ? `<span class="fantag ${i.fan.tier}">${i.fan.tier === "super" ? `💎 Super fan · ${i.fan.n} posts` : i.fan.tier === "regular" ? `⭐ Regular · ${i.fan.n} posts` : "🆕 First comment ever"}</span> ${i.fan.back ? `<span class="fantag back">💤 back after ${i.fan.back} days</span> ` : ""}` : "") + (i.followAsk ? `<a class="fantag ask" href="https://www.instagram.com/${encodeURIComponent(i.user)}/" target="_blank" rel="noopener" title="Open their profile - if Instagram shows “Follows you” / “Follow back”, they already follow you">💌 asks to follow · check profile ↗</a> <button class="btn small nofol">✓ Already follows me</button> ` : "");
 const chartBox = (title, sub, c, more = "") => `<div class="cwrap"><div class="ctitle">${title}${more ? info(more) : ""}</div>${sub ? `<div class="hint">${sub}</div>` : ""}<div class="cplot">${c.svg}<div class="ctip" hidden></div></div></div>`;
@@ -1945,11 +1948,37 @@ async function openFan(user) {
           ${f.known && f.tier && f.quietDays >= 14 ? `<div class="fantag back">💤 quiet for ${f.quietDays} days - the next reply will say “missed you”</div>` : ""}
           ${f.blocked ? `<div class="hint" style="color:var(--bad)">Wrote something that got hidden (fake / AI / spam) - never counted as a fan.</div>` : ""}</div></div>
       <div class="row"><a class="btn small" href="https://www.instagram.com/${encodeURIComponent(user)}/" target="_blank" rel="noopener">Open Instagram profile ↗</a></div>
+      <div class="card memcard"><div class="ctitle">🧠 What the app remembers${info("<p>Once a day the AI reads this person's newest comments and your replies and keeps a few short notes: 🤝 things you said you'd do, 💬 how they talk, 😊 how you are with them, 📌 things they told you, 🕐 your last talk.</p><p>When they comment, the AI may use ONE note - at most every third reply, so it never feels creepy. Cards that used a note show 🧠.</p><p>Delete anything wrong, or add your own note (✍️ only you write those). People quiet for 6 months are forgotten.</p>")}</div><div class="membox"></div></div>
       ${f.firstPost || f.lastPost ? `<div class="fposts">${postBox(f.firstPost, "First post they commented on")}${postBox(f.lastPost, "Latest post they commented on")}</div>` : ""}
       ${(f.now || []).length ? `<div class="ctitle" style="margin-top:12px">In your lists now</div>${f.now.map((x) => `<div class="fcm"><div class="selectable">${ctext(x.text, x.permalink, user, x.at)}</div><div class="hint">${esc(ACT_TXT[x.action] || x.action)}${x.at ? ` · ${fmtDT(x.at)}` : ""}</div>${x.reply ? `<div class="fme">↳ ${esc(x.reply)}</div>` : ""}</div>`).join("")}` : ""}
       <div class="ctitle" style="margin-top:12px">Their comments ${f.known ? info("<p>The last 8 comments the helper has read from them, newest first, with your reply under each. Older ones are counted in the post number but not kept.</p>") : ""}</div>
       ${(f.comments || []).length ? f.comments.map((c) => `<div class="fcm"><div class="selectable">${ctext(c.text, null, user, c.at)}</div><div class="hint">${fmtDT(c.at)}</div>${c.mine ? `<div class="fme">↳ you: ${esc(c.mine)}</div>` : `<div class="hint">no reply from you</div>`}</div>`).join("") : `<p class="hint">Nothing kept yet - their comments show up here from the next check (the full list fills on Monday's learning run).</p>`}`;
+    paintMem(S.body.querySelector(".membox"), user, f.memory || [], f.memoryAt);
   } catch (e) { S.body.innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
+}
+const MEM_ICON = { promise: "🤝", talk: "💬", you: "😊", fact: "📌", last: "🕐", note: "✍️" };
+function paintMem(box, user, lines, at) {
+  if (!box) return;
+  const save = async (body, msg) => {
+    box.classList.add("busy");
+    try { const r = await api("POST", `/api/auto/fan/memory?${profiles.q()}`, { user, ...body }); lines = r.memory; paint(); if (msg) flash(msg); }
+    catch (e) { flash(e.message); } finally { box.classList.remove("busy"); }
+  };
+  const paint = () => {
+    box.innerHTML = `${lines.length ? lines.map((l, k) => `<div class="memln${l.own ? " own" : ""}"><span class="mi">${MEM_ICON[l.k] || "•"}</span>
+        <div class="mt">${esc(l.t)}${l.k === "promise" ? `<div class="hint">${l.told ? "✅ done - your reply told them" : l.post ? "✅ kept by a post - their next comment there gets “it's for you” 😉" : "not done yet"}</div>` : ""}</div>
+        ${l.k === "promise" && !l.post ? `<button class="btn small mdid" data-k="${k}" title="I did it in my newest post">✅ Did it</button>` : ""}<button class="btn small mdel" data-k="${k}" aria-label="Delete this note">✕</button></div>`).join("")
+      : `<p class="hint">Nothing yet. Notes are written once a day for ⭐ regulars and 💎 super fans who commented lately.</p>`}
+      ${at ? `<div class="hint" style="margin-top:4px">Last written ${fmtDT(at)}</div>` : ""}
+      <div class="row" style="margin-top:8px"><input class="inp madd" maxlength="160" placeholder="Add your own note, e.g. my cousin - keep it simple"><button class="btn small mgo">Add</button></div>
+      ${lines.length ? `<button class="btn small mclr" style="margin-top:6px">Forget this person</button>` : ""}`;
+    box.querySelectorAll(".mdel").forEach((b) => (b.onclick = () => save({ del: +b.dataset.k }, "Deleted")));
+    box.querySelectorAll(".mdid").forEach((b) => (b.onclick = () => save({ did: +b.dataset.k }, "✓ Marked as done in your newest post")));
+    const inp = box.querySelector(".madd"), go = () => { const t = inp.value.trim(); if (t) save({ add: t }, "✓ Note added"); };
+    box.querySelector(".mgo").onclick = go; inp.onkeydown = (e) => { if (e.key === "Enter") go(); };
+    const clr = box.querySelector(".mclr"); if (clr) clr.onclick = () => { if (confirm(`Forget everything the app remembers about @${user}?`)) save({ clear: true }, "Forgotten"); };
+  };
+  paint();
 }
 
 // ⚙️ settings sheet: 📚 saved answers, 🛡️ your word list, ✍️ learned from your edits (each loads when you open it)
