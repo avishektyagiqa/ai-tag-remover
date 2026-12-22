@@ -173,6 +173,14 @@
   #comments-part .who-slot { display:none; }              /* one "Working on @..." line is enough (in Auto-reply, at the top) */
   .auto-sub { margin:-2px 2px 10px; }
   #auto-reply { scroll-margin-top:84px; }
+  /* 22/12/2026: next-post comments - Waiting / Done fold open on a tap */
+  .ncfold { margin:8px 0 0; border-radius:14px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08); padding:0 10px; }
+  .ncfold > summary { list-style:none; display:flex; justify-content:space-between; align-items:center; padding:11px 2px; cursor:pointer; font-weight:700; }
+  .ncfold > summary::-webkit-details-marker { display:none; } .ncfold .arr { color:var(--muted); transition:transform .2s; } .ncfold[open] .arr { transform:rotate(180deg); }
+  .ncfold .ncn { background:rgba(255,255,255,.1); border-radius:999px; padding:0 8px; font-size:12px; margin-left:4px; } .ncfold[open] { padding-bottom:8px; }
+  /* 22/12/2026: the post list lives in its own 💬 Comments tab */
+  #page-comments:not(.show-comments) .auto-sep, #page-comments:not(.show-comments) .block-title:not(.auto-title), #page-comments:not(.show-comments) #comments-part { display:none; }
+  #page-comments.show-comments .auto-sep, #page-comments.show-comments .block-title:not(.auto-title) { display:none; }
   .post-open .auto-sep, .post-open .auto-title, .post-open .auto-sub, .post-open #auto-part { display:none; }   /* reading one post: just its comments */
   /* Dashboard */
   .dtiles { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:8px 0 12px; }
@@ -580,6 +588,13 @@
   .fanp .fc { font-weight:700; font-variant-numeric:tabular-nums; min-width:24px; text-align:right; }
   .fsearch { width:100%; box-sizing:border-box; margin:0 0 10px; padding:9px 12px; border-radius:12px; background:rgba(255,255,255,.06); color:var(--text); border:1px solid rgba(255,255,255,.12); font:inherit; }
   .ncard textarea, .ncard select, .ncard input[type=time], .ncard input[type=date] { background:rgba(255,255,255,.06); color:var(--text); border:1px solid rgba(255,255,255,.12); font:inherit; color-scheme:dark; }
+  /* 22/12/2026: Fans tab - one list at a time, fan levels folded */
+  .lvcard { padding:10px 14px; } .lvcard > summary { list-style:none; display:flex; justify-content:space-between; align-items:center; cursor:pointer; font-weight:700; }
+  .lvcard > summary::-webkit-details-marker { display:none; } .lvcard > summary .hint { font-weight:500; margin-left:6px; }
+  .lvcard .arr { transition:transform .2s; color:var(--muted); } .lvcard[open] .arr { transform:rotate(180deg); }
+  .ftabs { margin:2px 0 10px; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); overflow:visible; }
+  .ftabs button { display:flex; flex-direction:column; align-items:center; gap:1px; padding:7px 2px; font-size:12px; border-radius:14px; white-space:nowrap; min-width:0; }
+  .ftabs button .n { font-size:15px; font-weight:800; opacity:1; } .fone > .card { animation:fadeup .25s ease both; }
   .fgrid { display:grid; grid-template-columns:1fr; gap:0 14px; } .fbody .fantiles { grid-template-columns:repeat(2,minmax(0,1fr)); }
   @media (min-width: 700px) { .fgrid { grid-template-columns:1fr 1fr; } .fbody .fantiles { grid-template-columns:repeat(4,minmax(0,1fr)); } }
   @keyframes fadeup { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
@@ -603,6 +618,13 @@
   .chart .area { animation:fadein .9s .3s ease both; } .chart .endpt { transform-box:fill-box; transform-origin:center; animation:popin .45s 1s cubic-bezier(.3,1.6,.5,1) both; }
   @keyframes fadein { from { opacity:0; } } @keyframes popin { from { transform:scale(0); } }
   .dtiles .dtile, .pstats .dtile { animation:rise .5s cubic-bezier(.2,.8,.2,1) both; animation-delay:calc(var(--i,0) * 45ms); }
+  /* 22/12/2026: Refresh swaps numbers in place - no fade-in, no bars growing from zero again; a changed number glows once */
+  .calm .dtile, .calm .chart .cbar, .calm .chart .area, .calm .chart .endpt, .calm .hbar .f { animation:none !important; }
+  .calm .chart .draw { animation:none !important; stroke-dashoffset:0; }
+  .dtile.fresh b { animation:freshglow 1.6s ease-out; }
+  @keyframes freshglow { 0%,30% { text-shadow:0 0 12px rgba(34,211,238,.9); } 100% { text-shadow:none; } }
+  .dbody .dwhen { transition:opacity .2s; } .dbody.updating .dwhen { animation:softpulse 1.2s ease-in-out infinite; }
+  @keyframes softpulse { 50% { opacity:.45; } }
   @media (min-width: 640px) { .agrid { grid-template-columns:1fr 1fr; } }
   @media (min-width: 1000px) {
     .pgrid { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr); gap:22px; align-items:start; }

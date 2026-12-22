@@ -317,7 +317,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     ncPaint();
   }
   function ncPaint() {
-    const box = $(".ncard"), d = ncData, waiting = d.list.filter((i) => i.status === "waiting" && !i.every), every = d.list.filter((i) => i.every), past = d.list.filter((i) => !i.every && i.status !== "waiting").slice(0, 6);
+    const box = $(".ncard"), d = ncData, waiting = d.list.filter((i) => i.status === "waiting" && !i.every), every = d.list.filter((i) => i.every), past = d.list.filter((i) => !i.every && i.status !== "waiting").slice(0, 20);
     const when = (i) => (i.mode === "time" ? `goes up at <b>${hm(i.time)}</b> ${i.date ? `<b>${dayName(i.date)}</b>${dayName(i.date) === dmy(i.date) ? "" : ` (${dmy(i.date)})`}` : "(the next one)"} on your newest post` : "goes on your <b>next post</b> as soon as it's up");
     const row = (i) => {
       const st = i.every ? `🔁 every new post${i.uses && i.uses.length ? ` · used ${i.uses.length}×, last ${fmtDT(i.uses[i.uses.length - 1].at)}` : ""}`
@@ -335,9 +335,9 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
       </div>
       <div class="ncpick"></div>
       <div class="row" style="margin:0 0 6px"><button class="btn primary ncsave">Save comment</button></div><div class="ncmsg"></div>
-      ${waiting.length ? `<h4 class="fanh">Waiting</h4>${waiting.map(row).join("")}` : ""}
-      ${every.length ? `<h4 class="fanh">On every new post</h4>${every.map(row).join("")}` : ""}
-      ${past.length ? `<h4 class="fanh">Done</h4>${past.map(row).join("")}` : ""}`;
+      ${waiting.length || every.length ? `<details class="ncfold"${window.__ncW ? " open" : ""} ontoggle="window.__ncW=this.open"><summary><span>⏳ Waiting <span class="ncn">${waiting.length + every.length}</span></span><span class="arr">▾</span></summary>
+        ${waiting.map(row).join("")}${every.length ? `<h4 class="fanh">🔁 On every new post</h4>${every.map(row).join("")}` : ""}</details>` : ""}
+      ${past.length ? `<details class="ncfold"${window.__ncD ? " open" : ""} ontoggle="window.__ncD=this.open"><summary><span>✅ Done <span class="ncn">${past.length}</span></span><span class="arr">▾</span></summary>${past.map(row).join("")}</details>` : ""}`;
     const mode = box.querySelector(".ncmode"), time = box.querySelector(".nctime"), date = box.querySelector(".ncdate");
     // 18/12/2026: what is chosen, said plainly (the phone's date box may show another format) + the quick button lights up
     const pick = box.querySelector(".ncpick"), full = (x) => { const d = new Date(x + "T12:00:00"); return `${d.toLocaleDateString("en-IN", { weekday: "short" })} ${dmy(x)}`; };
@@ -361,7 +361,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
       try {
         ncData = await api("POST", `/api/nextcomment?${q()}`, { text, mode: m === "time" ? "time" : "next", time: time.value, date: date.value || null, every: m === "every" });
         ncLast = { mode: m, time: time.value, date: date.value }; ncPaint(); const m2 = $(".ncard .ncmsg"); m2.className = "ncmsg good"; m2.innerHTML = `✅ <b>Your comment has been saved successfully.</b> ${esc(said)}`; setTimeout(() => m2.isConnected && (m2.innerHTML = "", m2.className = "ncmsg"), 9000);
-        const w = $(".ncard .ncrow.waiting, .ncard .ncrow"); if (w) { w.classList.add("justsaved"); }
+        const w = $(".ncard .ncrow.waiting, .ncard .ncrow"); if (w) { const f = w.closest("details"); if (f) { f.open = true; window.__ncW = true; } w.classList.add("justsaved"); }
         toast("✅ Comment saved");
       } catch (x) { msg.className = "ncmsg bad"; msg.textContent = x.message; sb.disabled = false; sb.textContent = "Save comment"; }
     };
@@ -902,6 +902,7 @@ export function setupAuto(root, menu) {
       <div class="sheethead"><span class="grab"></span><b>⚙️ Comment settings</b><button class="sheetx" aria-label="Close">✕</button></div>
       <div class="astatus"><p class="hint">Loading...</p></div><div class="xsets"></div></div></div>
     <div class="segs">
+      <button data-tab="comments">💬 Comments</button>
       <button data-tab="pinned">📌 Pinned<span class="n pinn"></span></button>
       <button data-tab="review" class="on">Needs OK<span class="n"></span></button>
       <button data-tab="planned">Planned<span class="n"></span></button>
@@ -1243,7 +1244,11 @@ export function setupAuto(root, menu) {
     paint();
   }
   function load() {
-    lp?.stop(); $(".alist").innerHTML = ""; $(".simbar").innerHTML = ""; $(".tabhelp").innerHTML = `About this list${info(esc(HELP[tab]))}`;
+    lp?.stop(); $(".alist").innerHTML = ""; $(".simbar").innerHTML = "";
+    // 22/12/2026: 💬 Comments is its own tab (your posts and their comments) - not shown under every list any more
+    const page = root.closest(".page"); if (page) page.classList.toggle("show-comments", tab === "comments");
+    if (tab === "comments") { $(".tabhelp").innerHTML = ""; return; }
+    $(".tabhelp").innerHTML = `About this list${info(esc(HELP[tab]))}`;
     if (tab === "pinned") return loadPinned();
     // Replied tab: stays until you clear it (Clear all) or remove items one by one
     if (tab === "replied") {
@@ -1548,7 +1553,8 @@ function followersCard(el, f) {
   const S = followerStats(f), KINDS = [["day", "Day"], ["week", "Week"], ["month", "Month"], ["year", "Year"], ["all", "All"]];
   let kind = localStorage.getItem("dashPeriod") || "day"; if (!KINDS.some((k) => k[0] === kind)) kind = "day";
   let anchor = S.today;
-  const render = () => {
+  const render = (tap = true) => {
+    if (tap) el.classList.remove("calm");
     const [a, b] = periodOf(kind, anchor, S.first), cur = b >= S.today, last = cur ? S.today : b;
     const g = S.between(a, b), prevAnchor = dAdd(a, -1), [pa, pb] = periodOf(kind, prevAnchor, S.first), prev = kind === "all" ? { v: null } : S.between(pa, pb);
     const title = kind === "day" ? (a === S.today ? "Today" : a === dAdd(S.today, -1) ? "Yesterday" : `${WD[dow(a)]} ${dmy(a)}`)
@@ -1617,7 +1623,7 @@ function followersCard(el, f) {
     if (line) chartTip(el.querySelector(".cwrap"), line.pts);
     if (bars) chartTip(el.querySelector(".fbars .cwrap"), bars.pts);
   };
-  render();
+  render(false);
 }
 
 // ---------------------------------------------------------------- ⭐ Fans tab (17/12/2026)
@@ -1628,7 +1634,7 @@ export function setupFans(root, menu) {
     <div class="hint fwhen" style="margin:-2px 2px 8px"></div>
     <div class="fcontent"></div></div>`;
   const $ = (s) => root.querySelector(s);
-  let data = null, filter = "", seq = 0;
+  let data = null, filter = "", seq = 0, ftab = localStorage.getItem("fansTab") || "top";
   const badge = (x) => (x.tier === "super" ? "💎" : x.tier === "regular" ? "⭐" : "🙂");
   const pl = (k) => `${k} post${k === 1 ? "" : "s"}`;
   const ago = (t) => { const dd = Math.floor((Date.now() - t) / 864e5); return dd <= 0 ? "today" : dd === 1 ? "yesterday" : `${dd} days ago`; };
@@ -1644,20 +1650,28 @@ export function setupFans(root, menu) {
     const f = filter.trim().toLowerCase().replace(/^@/, ""), match = (x) => !f || x.user.toLowerCase().includes(f);
     const top = F.top.filter((x) => x.posts >= 2), mx = Math.max(1, ...top.map((x) => x.posts)), L = F.levels || { r: 8, s: 15 };
     const sec = (title, tip, arr, render, empty) => `<div class="card"><div class="ctitle">${title}${tip ? info(tip) : ""}</div><div class="fanlist">${arr.length ? arr.map(render).join("") : `<div class="hint">${empty}</div>`}</div></div>`;
+    // 22/12/2026: side-by-side tabs (one list at a time - no long scrolling) + fan levels folded under the numbers
+    const proms = F.promises || [], open = proms.filter((x) => !x.told && !x.post).length;
+    const TABS = [["top", "🏆 Top", top.length], ["prom", "🤝 Promises", open || proms.length], ["new", "🆕 New", F.newest.length], ["back", "💤 Win-back", F.quiet.length]];
+    if (!TABS.some((t) => t[0] === ftab)) ftab = "top";
+    const one = {
+      top: () => sec("🏆 Top commenters", "<p>Who commented on the most of your posts. Fake / AI / spam people are never counted.</p>", top.filter(match), (x, i) => person(x, `${pl(x.posts)} · last ${ago(x.last)}`, i, mx), f ? "No one with that name in the top list." : "Nobody has commented on 2 or more posts yet."),
+      prom: () => sec("🤝 Promises", "<p>Things you said you'd do - promises the app noticed in your replies (like “I'll try red next time”). When a new post's caption has the same words - or you tap ✅ Did it on their page - their next comment there gets a reply saying it's for them.</p><p>Also a handy list of post ideas.</p>", proms.filter(match), (x) => `<button class="fanp fanbtn prom" data-u="${esc(x.user)}"><span class="pn">@${esc(x.user)}</span><span class="pt">${esc(x.t)}</span><span class="hint">${x.told ? "✅ done" : x.post ? "✅ kept by a post" : "⏳ " + ago(x.at)}</span></button>`, f ? "No one with that name." : "No promises yet - when you tell a fan you'll do something (“I'll wear red next time”), it shows up here."),
+      new: () => sec("🆕 New this week", "<p>People who commented on your posts for the first time in the last 7 days.</p>", F.newest.filter(match), (x) => person(x, `first comment ${ago(x.first)}`), f ? "No one with that name." : "Nobody new this week."),
+      back: () => sec("💤 Win-back list", "<p>Regulars who haven't commented for 2 weeks or more. When one of them comments again, the card shows 💤 and the AI's reply says it missed them.</p>", F.quiet.filter(match), (x) => person(x, `${pl(x.posts)} · last ${ago(x.last)}`), f ? "No one with that name." : "Everyone is still around 🙌"),
+    };
     box.innerHTML = `<div class="dtiles fantiles">
         <div class="dtile"><b>${F.superFans}</b><span>💎 super fans</span></div><div class="dtile"><b>${F.regulars}</b><span>⭐ regulars</span></div>
         <div class="dtile"><b>${F.newThisWeek}</b><span>🆕 new this week</span></div><div class="dtile"><b>${F.asked}</b><span>💌 asked to follow</span></div></div>
-      <div class="hint" style="margin:2px 2px 10px">${F.people.toLocaleString("en-IN")} people commented across ${F.posts} posts. 💎 = ${L.s}+ posts, ⭐ = ${L.r}+ posts. Tap a name to see all their comments.</div>
-      <input class="fsearch" type="search" placeholder="Find someone (username)" value="${esc(filter)}">
-      ${sec("🏆 Top commenters", "<p>Who commented on the most of your posts. Fake / AI / spam people are never counted.</p>", top.filter(match), (x, i) => person(x, `${pl(x.posts)} · last ${ago(x.last)}`, i, mx), f ? "No one with that name in the top list." : "Nobody has commented on 2 or more posts yet.")}
-      ${(F.promises || []).length ? sec("🤝 Things you said you'd do", "<p>Promises the app noticed in your replies (like “I'll try red next time”). When a new post's caption has the same words - or you tap ✅ Did it on their page - their next comment there gets a reply saying it's for them.</p><p>Also a handy list of post ideas.</p>", F.promises.filter(match), (x) => `<button class="fanp fanbtn prom" data-u="${esc(x.user)}"><span class="pn">@${esc(x.user)}</span><span class="pt">${esc(x.t)}</span><span class="hint">${x.told ? "✅ done" : x.post ? "✅ kept by a post" : "⏳ " + ago(x.at)}</span></button>`, "No one with that name.") : ""}
-      <div class="fgrid">
-        ${sec("🆕 New this week", "<p>People who commented on your posts for the first time in the last 7 days.</p>", F.newest.filter(match), (x) => person(x, `first comment ${ago(x.first)}`), "Nobody new this week.")}
-        ${sec("💤 Win-back list", "<p>Regulars who haven't commented for 2 weeks or more. When one of them comments again, the card shows 💤 and the AI's reply says it missed them.</p>", F.quiet.filter(match), (x) => person(x, `${pl(x.posts)} · last ${ago(x.last)}`), "Everyone is still around 🙌")}
-      </div>
-      <div class="card"><div class="ctitle">⚙️ Fan levels${info("<p>How many different posts someone must comment on to be a ⭐ regular or a 💎 super fan. Raise them as you grow. New cards use the new numbers at once.</p>")}</div>
+      <div class="hint" style="margin:2px 2px 8px">${F.people.toLocaleString("en-IN")} people commented across ${F.posts} posts. 💎 = ${L.s}+ posts, ⭐ = ${L.r}+ posts. Tap a name to see all their comments.</div>
+      <details class="card lvcard"${window.__lvOpen ? " open" : ""} ontoggle="window.__lvOpen=this.open"><summary><span>⚙️ Fan levels <span class="hint">⭐ ${L.r}+ · 💎 ${L.s}+ posts</span></span><span class="arr">▾</span></summary>
+        <div class="hint" style="margin:6px 0">How many different posts someone must comment on to be a ⭐ regular or a 💎 super fan. Raise them as you grow. New cards use the new numbers at once.</div>
         <div class="row lvrow"><label>⭐ Regular from <input class="inp lvr" type="number" min="2" max="500" value="${L.r}"> posts</label><label>💎 Super fan from <input class="inp lvs" type="number" min="3" max="1000" value="${L.s}"> posts</label></div>
-        <div class="row"><button class="btn small primary lvsave">Save levels</button><span class="hint lvmsg"></span></div></div>`;
+        <div class="row"><button class="btn small primary lvsave">Save levels</button><span class="hint lvmsg"></span></div></details>
+      <div class="segs ftabs" role="tablist">${TABS.map(([k, t, n]) => `<button role="tab" data-t="${k}" class="${k === ftab ? "on" : ""}" aria-selected="${k === ftab}"><span>${t}</span><span class="n">${n}</span></button>`).join("")}</div>
+      <input class="fsearch" type="search" placeholder="Find someone (username)" value="${esc(filter)}">
+      <div class="fone">${one[ftab]()}</div>`;
+    box.querySelectorAll(".ftabs [data-t]").forEach((b) => (b.onclick = () => { ftab = b.dataset.t; localStorage.setItem("fansTab", ftab); paint(); }));
     box.querySelectorAll(".fanbtn").forEach((b) => (b.onclick = () => openFan(b.dataset.u)));
     box.querySelector(".lvsave").onclick = async () => {
       const m = box.querySelector(".lvmsg"); m.textContent = "Saving…";
@@ -1752,6 +1766,32 @@ export function setupDashboard(root, menu, go = () => {}) {
   const tile = (v, label, cls = "", tap = "") => `<div class="dtile ${cls}" ${tap ? `data-go="${tap}"` : ""}><b>${v}</b><span>${label}</span></div>`;
   const signed = (v) => (v == null ? "–" : (v > 0 ? "+" : "") + v);
   let dseq = 0;
+  // 22/12/2026: smooth Refresh (like the Fans page) - a card is only redrawn when its numbers really changed, and a
+  // redraw over a card already on screen is "calm": no fade-in / bars growing from zero again. A number that
+  // changed slides from the old value to the new one and glows for a moment.
+  const tilesOf = (el) => new Map([...el.querySelectorAll(".dtile")].map((t) => [(t.querySelector("span") || {}).textContent + "|" + (t.dataset.go || ""), (t.querySelector("b") || {}).textContent]));
+  function put(el, html, after) {
+    if (el._h === html) return false;
+    const calm = el._h != null && !!el.querySelector(".dtile, svg, .hbar, .rbest, .drow, .fsum"), old = calm ? tilesOf(el) : null;
+    el.classList.toggle("calm", calm); el._h = html;
+    if (typeof html === "string") el.innerHTML = html; else html(el);
+    if (calm) el.querySelectorAll(".dtile").forEach((t) => {
+      const b = t.querySelector("b"), k = (t.querySelector("span") || {}).textContent + "|" + (t.dataset.go || "");
+      if (!b) return; b.dataset.counted = b.textContent.trim();
+      if (old.has(k) && old.get(k) !== b.textContent) { t.classList.add("fresh"); slide(b, old.get(k)); }
+    });
+    if (after) after(el);
+    return true;
+  }
+  function slide(b, from) {
+    const RX = /^([+-]?)([\d,]*\.?\d+)(.*)$/, to = b.textContent.trim(), m = to.match(RX), o = String(from || "").trim().match(RX);
+    if (!m || !o || o[3] !== m[3] || stillMotion()) return;          // only plain numbers with the same ending ("12%" -> "15%", not "3/100")
+    const num = (x) => (x[1] === "-" ? -1 : 1) * parseFloat(x[2].replace(/,/g, "")), a = num(o), z = num(m), dec = (m[2].split(".")[1] || "").length, comma = m[2].includes(",") || Math.abs(z) >= 1000;
+    const plus = m[1] === "+" || o[1] === "+", fmt = (v) => (v > 0 && plus ? "+" : v < 0 ? "-" : "") + (dec ? Math.abs(v).toFixed(dec) : comma ? Math.round(Math.abs(v)).toLocaleString() : String(Math.round(Math.abs(v)))) + m[3];
+    const t0 = performance.now(), dur = 700;
+    const step = (t) => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); b.textContent = k < 1 ? fmt(a + (z - a) * e) : to; if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
   const md = (d) => { const [, m, dd] = d.split("-"); return `${+dd} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m - 1]}`; };
 
   async function load(fetchNow = false) {
@@ -1765,11 +1805,12 @@ export function setupDashboard(root, menu, go = () => {}) {
     // 14/12/2026 (your rule): opening the dashboard shows the last numbers; Instagram is asked only when you tap Refresh
     if (!fetchNow) {
       if (saved) { paint(saved); if (saved.ins) paintIns(saved.ins); $(".dwhen").textContent = saved.at ? `Numbers from ${fmtDT(saved.at)} - tap Refresh for new ones` : "Tap Refresh for new numbers"; }
-      else { $(".dtiles").innerHTML = `<p class="hint">Tap <b>Refresh</b> to load your numbers.</p>`; root.querySelectorAll(".dbody > .card").forEach((c) => (c.innerHTML = "")); $(".dwhen").textContent = ""; }
+      else { put($(".dtiles"), `<p class="hint">Tap <b>Refresh</b> to load your numbers.</p>`); root.querySelectorAll(".dbody > .card").forEach((c) => { c.innerHTML = ""; c._h = null; c.classList.remove("calm"); }); $(".dwhen").textContent = ""; }
       return;
     }
-    if (saved) paint(saved); else $(".dtiles").innerHTML = `<p class="hint">Loading...</p>`;
-    ref.disabled = true; ref.textContent = "Updating…";
+    if (saved) paint(saved); else put($(".dtiles"), `<div class="shimmer" style="grid-column:1/-1;height:90px"></div>`);   // already on screen -> nothing is redrawn
+    ref.disabled = true; ref.textContent = "Updating…"; root.querySelector(".dbody").classList.add("updating");
+    if (saved) $(".dwhen").textContent = `Getting new numbers… (showing ${fmtDT(saved.at)})`;
     const dmsP = api("GET", `/api/dm/threads?limit=25&${q}`).catch(() => null);
     const insP = api("GET", `/api/insights/account?fresh=1&${q}`).catch(() => null);      // 14/12/2026: follows/unfollows + audience (slower - fills in by itself)
     if (saved && saved.ins) paintIns(saved.ins);
@@ -1781,8 +1822,8 @@ export function setupDashboard(root, menu, go = () => {}) {
       api("GET", `/api/followers?${q}`).catch(() => null),
     ]);
     if (my !== dseq) return;
-    ref.disabled = false; ref.textContent = "↻ Refresh";
-    if (rep.error) { if (!saved) $(".dtiles").innerHTML = `<p class="hint">${esc(rep.error)}</p>`; else alert(`Couldn't update: ${rep.error}`); return; }
+    ref.disabled = false; ref.textContent = "↻ Refresh"; root.querySelector(".dbody").classList.remove("updating");
+    if (rep.error) { if (saved) $(".dwhen").textContent = `Numbers from ${fmtDT(saved.at)} - couldn't update`; if (!saved) $(".dtiles").innerHTML = `<p class="hint">${esc(rep.error)}</p>`; else alert(`Couldn't update: ${rep.error}`); return; }
     const d = { rep, bt, posts, stat, fol, dmsWaiting: saved ? saved.dmsWaiting : null, ins: saved ? saved.ins : null, at: Date.now() };
     $(".dwhen").textContent = `Numbers from ${fmtDT(d.at)}`;
     const same = saved && JSON.stringify({ ...saved, dmsWaiting: 0, ins: 0, at: 0 }) === JSON.stringify({ ...d, dmsWaiting: 0, ins: 0, at: 0 });
@@ -1797,7 +1838,7 @@ export function setupDashboard(root, menu, go = () => {}) {
   }
   function paint({ rep, bt, posts, stat, fol, dmsWaiting }) {
     // ---- headline tiles
-    $(".dtiles").innerHTML = `<div class="dtiles small" style="grid-column:1/-1;margin:0">${[
+    put($(".dtiles"), `<div class="dtiles small" style="grid-column:1/-1;margin:0">${[
       tile(n(rep.followers), "followers"),
       ...(() => {      // calendar periods: today 00:00 -> now, this week from Sunday, this month from the 1st
         const FS = fol && fol.days ? followerStats(fol) : null, t = FS ? FS.today : null;
@@ -1811,31 +1852,30 @@ export function setupDashboard(root, menu, go = () => {}) {
       tile(rep.posts, "posts"), tile(n(rep.likes), "likes"), tile(n(rep.comments), "comments from others"),
       tile(n(rep.avgLikes), "likes per post"), tile(rep.engagement == null ? "–" : rep.engagement + "%", "engagement"),
       tile(rep.needsOk, "need your OK", rep.needsOk ? "warn" : "", "comments"),
-    ].join("") + (rep.commentsCounted != null && rep.commentsCounted < rep.posts ? `<div class="hint" style="grid-column:1/-1;margin:2px">Your own replies are still being counted for ${rep.posts - rep.commentsCounted} post${rep.posts - rep.commentsCounted === 1 ? "" : "s"} - comments may be a little high until the next check.</div>` : "");
+    ].join("") + (rep.commentsCounted != null && rep.commentsCounted < rep.posts ? `<div class="hint" style="grid-column:1/-1;margin:2px">Your own replies are still being counted for ${rep.posts - rep.commentsCounted} post${rep.posts - rep.commentsCounted === 1 ? "" : "s"} - comments may be a little high until the next check.</div>` : ""));
     // ---- followers: Today / 7 / 30 / 90 days / Year / All
-    if (fol && fol.days) followersCard($(".dfoll"), fol);
-    else $(".dfoll").innerHTML = `<div class="ctitle">Followers</div><div class="hint">Follower history isn't available right now - tap Refresh.</div>`;
+    if (fol && fol.days) { const fe = $(".dfoll"), fk = JSON.stringify(fol); if (fe._fk !== fk) { fe._fk = fk; fe._h = null; put(fe, (el) => followersCard(el, fol)); } }
+    else put($(".dfoll"), `<div class="ctitle">Followers</div><div class="hint">Follower history isn't available right now - tap Refresh.</div>`);
     // ---- top posts (30 days)
-    $(".dtop").innerHTML = `<div class="ctitle">Top posts · last 30 days</div>` + ((rep.top || []).length ? rep.top.map((p, i) => `<a class="rbest" href="${safeUrl(p.permalink)}" target="_blank" rel="noopener"><span class="rank">${i + 1}</span><img src="${esc(p.thumb)}" alt="" onerror="this.style.visibility='hidden'"><div style="min-width:0"><div class="hint">♥ ${n(p.likes)} · 💬 ${n(p.comments)}</div><div class="hint cap">${esc(p.caption || "(no caption)")}</div></div></a>`).join("") : `<div class="hint">No posts in the last 30 days.</div>`);
+    put($(".dtop"), `<div class="ctitle">Top posts · last 30 days</div>` + ((rep.top || []).length ? rep.top.map((p, i) => `<a class="rbest" href="${safeUrl(p.permalink)}" target="_blank" rel="noopener"><span class="rank">${i + 1}</span><img src="${esc(p.thumb)}" alt="" onerror="this.style.visibility='hidden'"><div style="min-width:0"><div class="hint">♥ ${n(p.likes)} · 💬 ${n(p.comments)}</div><div class="hint cap">${esc(p.caption || "(no caption)")}</div></div></a>`).join("") : `<div class="hint">No posts in the last 30 days.</div>`));
     // ---- the bot
     const daily = rep.daily || [], bars = barsSvg(daily.map((d) => d.replies), daily.map((d) => md(d.date).split(" ")[0]), (v) => `${v} repl${v === 1 ? "y" : "ies"}`);
-    $(".dbot").innerHTML = `<div class="ctitle">Auto-reply</div>
+    put($(".dbot"), `<div class="ctitle">Auto-reply</div>
       <div class="dtiles small">${tile(rep.today, "today")}${tile(rep.botReplies, "last 7 days")}${tile(rep.planned, "planned")}${tile(rep.botHidden, "hidden · 7 days")}</div>
-      ${daily.some((d) => d.replies) ? chartBox("Replies per day", "Last 7 days", bars) : `<div class="hint" style="margin-top:6px">No auto-replies in the last 7 days yet - the chart fills in as the bot replies.</div>`}`;
-    if (daily.some((d) => d.replies)) chartTip($(".dbot .cwrap"), bars.pts);
+      ${daily.some((d) => d.replies) ? chartBox("Replies per day", "Last 7 days", bars) : `<div class="hint" style="margin-top:6px">No auto-replies in the last 7 days yet - the chart fills in as the bot replies.</div>`}`, (el) => { if (daily.some((d) => d.replies)) chartTip(el.querySelector(".cwrap"), bars.pts); });
     // ---- best times
     if (bt && bt.ranked) {
       const hours = Array.from({ length: 16 }, (_, i) => i + 8), score = Object.fromEntries(bt.ranked.map((r) => [r.hour, r.score]));
       const tb = barsSvg(hours.map((h) => Math.round(score[h] || 0)), hours.map((h) => h12(h).replace(" ", "")), () => "best", 3);
-      $(".dtimes").innerHTML = chartBox("Best times to post", `Your best: ${bt.hours.map((h) => h12(h)).join(", ")}`, tb, `India time, worked out from how your last ${bt.basedOn} posts did at each hour. Tap a bar for details.`);
-      chartTip($(".dtimes .cwrap"), tb.pts.map((p, i) => ({ ...p, label: `${h12(hours[i])} - ${score[hours[i]] ? (bt.hours.includes(hours[i]) ? "one of your best" : "ok") : "few posts"}` })));
-    } else $(".dtimes").innerHTML = `<div class="ctitle">Best times to post</div><div class="hint">Not available right now.</div>`;
+      put($(".dtimes"), chartBox("Best times to post", `Your best: ${bt.hours.map((h) => h12(h)).join(", ")}`, tb, `India time, worked out from how your last ${bt.basedOn} posts did at each hour. Tap a bar for details.`),
+        (el) => chartTip(el.querySelector(".cwrap"), tb.pts.map((p, i) => ({ ...p, label: `${h12(hours[i])} - ${score[hours[i]] ? (bt.hours.includes(hours[i]) ? "one of your best" : "ok") : "few posts"}` }))));
+    } else put($(".dtimes"), `<div class="ctitle">Best times to post</div><div class="hint">Not available right now.</div>`);
     // ---- what's next
     const up = posts.filter((p) => p.status === "scheduled").sort((a, b) => a.publishAt - b.publishAt), failed = posts.filter((p) => p.status === "failed").length;
     const waiting = dmsWaiting, quota = stat && stat.publishingLimit;
-    $(".dnext").innerHTML = `<div class="ctitle">Coming up</div>
+    put($(".dnext"), `<div class="ctitle">Coming up</div>
       ${up.slice(0, 3).map((p) => `<div class="drow"><b>${new Date(p.publishAt).toLocaleDateString("en-GB", { weekday: "short" })} ${fmtDT(p.publishAt)}</b><span class="hint">${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])} · ${esc((p.caption || "").slice(0, 40))}</span></div>`).join("") || `<div class="hint">Nothing scheduled.</div>`}
-      <div class="dtiles small" style="margin-top:8px">${tile(up.length, "scheduled", "", "schedule")}${tile(failed, "failed", failed ? "down" : "", "schedule")}${tile(waiting == null ? "–" : waiting, "DMs waiting", (waiting ? "warn " : "") + "dmw", "messages")}${tile(quota ? `${quota.quota_usage}/${quota.config?.quota_total ?? 100}` : "–", "posts used (24 h)")}</div>`;
+      <div class="dtiles small" style="margin-top:8px">${tile(up.length, "scheduled", "", "schedule")}${tile(failed, "failed", failed ? "down" : "", "schedule")}${tile(waiting == null ? "–" : waiting, "DMs waiting", (waiting ? "warn " : "") + "dmw", "messages")}${tile(quota ? `${quota.quota_usage}/${quota.config?.quota_total ?? 100}` : "–", "posts used (24 h)")}</div>`);
     root.querySelectorAll("[data-go]").forEach((el) => (el.onclick = () => go(el.dataset.go)));
     countUp(root);
   }
@@ -1856,12 +1896,11 @@ export function setupDashboard(root, menu, go = () => {}) {
       });
       const c = { svg: s + `</svg>`, pts }, last7 = have.slice(-7), sum = (k) => last7.reduce((a, x) => a + (x[k] || 0), 0);
       const reach7 = days.slice(-7).reduce((a, x) => a + (x.reach || 0), 0), gone = days.filter((x) => x.follows == null).length;
-      $(".dgrow").innerHTML = `<div class="ctitle">New followers vs unfollows</div>
+      put($(".dgrow"), `<div class="ctitle">New followers vs unfollows</div>
         <div class="dtiles small">${tile("+" + sum("follows").toLocaleString(), "new · 7 days", "up")}${tile("-" + sum("unfollows").toLocaleString(), "left · 7 days", "down")}${tile((sum("unfollows") / Math.max(1, sum("follows")) * 100).toFixed(0) + "%", "left vs new")}${tile(n(reach7), "reached · 7 days")}</div>
         ${chartBox("Per day", `Last ${days.length} days · tap a bar${gone ? ` · Instagram adds the last ${gone} day${gone > 1 ? "s" : ""} after ~2 days` : ""}`, c)}
-        <div class="legend"><span><i style="background:#3ecf8e"></i>new followers</span><span><i style="background:#ff7a7a"></i>unfollowed</span></div>`;
-      chartTip($(".dgrow .cwrap"), pts);
-    } else $(".dgrow").innerHTML = `<div class="ctitle">New followers vs unfollows</div><div class="hint">${ins.errors && ins.errors.follows ? esc(ins.errors.follows) : "Instagram hasn't shared these numbers yet."}</div>`;
+        <div class="legend"><span><i style="background:#3ecf8e"></i>new followers</span><span><i style="background:#ff7a7a"></i>unfollowed</span></div>`, (el) => chartTip(el.querySelector(".cwrap"), pts));
+    } else put($(".dgrow"), `<div class="ctitle">New followers vs unfollows</div><div class="hint">${ins.errors && ins.errors.follows ? esc(ins.errors.follows) : "Instagram hasn't shared these numbers yet."}</div>`);
     // audience
     const A = ins.audience || {}, total = (arr) => arr.reduce((a, x) => a + x[1], 0);
     let cn = null; try { cn = new Intl.DisplayNames(["en"], { type: "region" }); } catch (e) {}
@@ -1872,15 +1911,15 @@ export function setupDashboard(root, menu, go = () => {}) {
       const oi = onlineIst(ins.online), best = [...oi].sort((a, b) => b[1] - a[1]).slice(0, 3).map((x) => x[0]).sort((a, b) => a - b);
       const ob = barsSvg(oi.map((x) => x[1]), oi.map((x) => hm12(x[0])), (v) => `${v} online`, 4);
       online = chartBox("When your followers are online", `India time · busiest: ${best.map(hm12).join(", ")}`, ob, "From Instagram: how many of your followers were on Instagram at each hour (average of recent days).");
-      setTimeout(() => { const w = root.querySelector(".daud .cwrap"); if (w) chartTip(w, ob.pts); });
+      online = { html: online, pts: ob.pts };
     }
-    $(".daud").innerHTML = `<div class="ctitle">Your audience</div>
+    put($(".daud"), `<div class="ctitle">Your audience</div>
       ${A.country || A.city || A.age || A.gender ? `<div class="agrid">
         ${A.country ? `<div><h4>Countries</h4>${list(A.country, (k) => (cn ? cn.of(k) : k))}</div>` : ""}
         ${A.city ? `<div><h4>Cities</h4>${list(A.city, (k) => k.split(",")[0])}</div>` : ""}
         ${A.age ? `<div><h4>Age</h4>${list([...A.age].sort((a, b) => (a[0] < b[0] ? -1 : 1)))}</div>` : ""}
         ${A.gender ? `<div><h4>Gender</h4>${list(A.gender, (k) => g[k] || k)}</div>` : ""}</div>` : `<div class="hint">Instagram shares audience details once an account has enough followers.</div>`}
-      ${online}`;
+      ${online ? online.html : ""}`, (el) => { const w = el.querySelector(".cwrap"); if (w && online) chartTip(w, online.pts); });
     countUp($(".dgrow"));
   }
   $(".dref").onclick = () => load(true);
