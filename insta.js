@@ -10,6 +10,16 @@ const safeUrl = (u) => (/^https:\/\//i.test(String(u || "")) ? esc(u) : "#");   
 const p2 = (n) => String(n).padStart(2, "0");
 export const fmtD = (d) => (d = new Date(d), isNaN(d) ? "" : `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`);
 const fmtT = (d) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+// 22/12/2026: "Updated 2 min ago" lines - they count up by themselves every 30 s
+export function stamp(el, at = Date.now(), pre = "Updated") { if (!el) return; el.dataset.at = at; el.dataset.pre = pre; el.classList.add("upd"); tickStamps(); }
+function tickStamps() {
+  document.querySelectorAll(".upd[data-at]").forEach((e) => {
+    const at = +e.dataset.at, m = Math.floor((Date.now() - at) / 60000), d = new Date(at), today = d.toDateString() === new Date().toDateString();
+    const t = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+    e.textContent = `🕒 ${e.dataset.pre || "Updated"} ` + (m < 1 ? "just now" : m < 60 ? `${m} min ago` : today ? `at ${t}` : `on ${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} at ${t}`);
+  });
+}
+setInterval(tickStamps, 30000);
 export const fmtDT = (d) => (isNaN(new Date(d)) ? "" : `${fmtD(d)}, ${fmtT(d)}`);
 // Instagram gives no text for GIF / sticker comments -> say so (tap "Post" / "Open on Instagram" to see it)
 // "See GIF" opens that exact comment in Instagram (instagram.com/p/<code>/c/<comment id>/) - apps get no picture for it
@@ -256,6 +266,7 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
   const murl = (m) => `${cfg().url}/m/${encodeURIComponent(m.id)}.${encodeURIComponent(m.ext)}`;
   const mthumb = (m, i, car) => `<div class="pth">${m.kind === "video" ? `<video src="${murl(m)}#t=0.5" muted playsinline preload="metadata"></video>` : `<img src="${murl(m)}" alt="" loading="lazy">`}${car && i === 0 ? `<span class="cover">COVER</span>` : ""}</div>`;
   const LABEL = { scheduled: ["Scheduled", "var(--accent)"], processing: ["Posting...", "var(--warn)"], published: ["Posted ✓", "var(--ok)"], failed: ["Failed", "var(--bad)"], cancelled: ["Cancelled", "var(--muted)"] };
+  let lastKey = null;
   async function list() {
     const c = profiles.current();
     $(".who-slot").replaceChildren(whoLine(menu));
@@ -268,9 +279,13 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
       const up = posts.filter((p) => p.status === "scheduled" || p.status === "processing").sort((a, b) => a.publishAt - b.publishAt);
       const rest = posts.filter((p) => !up.includes(p)).sort((a, b) => (b.publishedAt || b.publishAt) - (a.publishedAt || a.publishAt));
       const all = [...up, ...rest];
-      schedPager?.stop(); $(".plist").innerHTML = "";
-      schedPager = pager($(".plist"), async (at) => { const i = at || 0; return { items: all.slice(i, i + 10), next: i + 10 < all.length ? i + 10 : null }; }, (items) => {
-      $(".plist").insertAdjacentHTML("beforeend", items.map((p) => {
+      // 22/12/2026: nothing changed -> the list is left alone; changed -> swapped in one go (no blank list)
+      const key = JSON.stringify(all.map((p) => [p.id, p.status, p.publishAt, p.publishedAt, p.caption, p.error, p.permalink]));
+      if (key === lastKey && $(".plist").children.length) return;
+      const calm = !!lastKey && $(".plist").children.length > 0; lastKey = key;
+      schedPager?.stop(); if (!calm) $(".plist").innerHTML = "";
+      schedPager = pager($(".plist"), async (at) => { const i = at || 0; return { items: all.slice(i, i + 10), next: i + 10 < all.length ? i + 10 : null }; }, (items, first, plist) => {
+      plist.insertAdjacentHTML("beforeend", items.map((p) => {
         const [l, col] = LABEL[p.status] || [p.status, ""];
         const waiting = p.status === "scheduled" || p.status === "failed" || p.status === "processing";
         return `<div class="card"><div class="row" style="justify-content:space-between;margin:0"><b>${esc({ image: "Photo", reel: "Reel", carousel: "Carousel", story: "Story" }[p.type])} - ${fmtDT(p.publishedAt || p.publishAt)}</b><span style="color:${col}">${l}</span></div>
@@ -287,12 +302,12 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
           ${p.status === "scheduled" || p.status === "failed" ? `<button class="btn small primary pedit" data-id="${p.id}">✏️ Edit</button><button class="btn small pnow" data-id="${p.id}">Post now</button>` : ""}
           ${p.status !== "processing" ? `<button class="btn small pdel" data-id="${p.id}">${p.status === "scheduled" ? "Cancel" : "Remove from list"}</button>` : ""}</div></div>`;
       }).join(""));
-      $(".plist").querySelectorAll(".pth img:not([data-on]), .pth video:not([data-on])").forEach((m) => { m.dataset.on = 1; m.addEventListener("error", () => m.parentNode.classList.add("gone")); });
-      $(".plist").querySelectorAll(".pedit:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = () => { const p = all.find((x) => x.id === b.dataset.id); if (p) compose({ existing: p }); }; });
-      $(".plist").querySelectorAll(".pnow:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = async () => { try { await api("POST", `/api/posts/${b.dataset.id}/now`); list(); } catch (e) { alert(e.message); } }; });
-      $(".plist").querySelectorAll(".pdel:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = async () => { if (!confirm("Sure?")) return; try { await api("DELETE", `/api/posts/${b.dataset.id}`); list(); } catch (e) { alert(e.message); } }; });
+      plist.querySelectorAll(".pth img:not([data-on]), .pth video:not([data-on])").forEach((m) => { m.dataset.on = 1; m.addEventListener("error", () => m.parentNode.classList.add("gone")); });
+      plist.querySelectorAll(".pedit:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = () => { const p = all.find((x) => x.id === b.dataset.id); if (p) compose({ existing: p }); }; });
+      plist.querySelectorAll(".pnow:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = async () => { try { await api("POST", `/api/posts/${b.dataset.id}/now`); list(); } catch (e) { alert(e.message); } }; });
+      plist.querySelectorAll(".pdel:not([data-on])").forEach((b) => { b.dataset.on = 1; b.onclick = async () => { if (!confirm("Sure?")) return; try { await api("DELETE", `/api/posts/${b.dataset.id}`); list(); } catch (e) { alert(e.message); } }; });
       return items.length;
-      }, { empty: `No posts yet for @${c.username}.`, more: "Load more posts" });
+      }, { empty: `No posts yet for @${c.username}.`, more: "Load more posts", swap: calm });
       api("GET", `/api/status?${profiles.q()}`).then((s) => { $(".quota").textContent = s.publishingLimit ? `Posts used in the last 24 h on @${c.username}: ${s.publishingLimit.quota_usage}/${s.publishingLimit.config?.quota_total ?? "?"}` : ""; }).catch(() => {});
     } catch (e) { $(".plist").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
   }
@@ -314,8 +329,12 @@ export function setupSchedule(root, getCleaned, menu, tools = {}) {
     const box = $(".ncard"); let q;
     try { q = profiles.q(); } catch (e) { box.innerHTML = ""; return; }
     try { ncData = await api("GET", `/api/nextcomment?${q}`); } catch (e) { box.innerHTML = `<b>💬 Comment for my next post</b><div class="hint">${esc(e.message)}</div>`; return; }
+    const k = JSON.stringify(ncData); if (k === ncKey && $(".ncard .nctxt")) return; ncKey = k;
+    const keep = $(".ncard .nctxt") ? { t: $(".ncard .nctxt").value, m: $(".ncard .ncmode").value, h: $(".ncard .nctime").value, d: $(".ncard .ncdate").value } : null;
     ncPaint();
+    if (keep && (keep.t || keep.m !== "time")) { const B = $(".ncard"); B.querySelector(".nctxt").value = keep.t; B.querySelector(".ncmode").value = keep.m; B.querySelector(".nctime").value = keep.h; B.querySelector(".ncdate").value = keep.d; B.querySelector(".ncmode").dispatchEvent(new Event("change")); }
   }
+  let ncKey = null;
   function ncPaint() {
     const box = $(".ncard"), d = ncData, waiting = d.list.filter((i) => i.status === "waiting" && !i.every), every = d.list.filter((i) => i.every), past = d.list.filter((i) => !i.every && i.status !== "waiting").slice(0, 20);
     const when = (i) => (i.mode === "time" ? `goes up at <b>${hm(i.time)}</b> ${i.date ? `<b>${dayName(i.date)}</b>${dayName(i.date) === dmy(i.date) ? "" : ` (${dmy(i.date)})`}` : "(the next one)"} on your newest post` : "goes on your <b>next post</b> as soon as it's up");
@@ -384,9 +403,12 @@ function emptyBox(t) {
   const icon = (String(t).match(/\p{Extended_Pictographic}/u) || [])[0] || "✨", words = String(t).replace(/\s*\p{Extended_Pictographic}\uFE0F?/gu, "").trim();
   return `<div class="emptybox"><div class="eic">${icon}</div><div>${esc(words)}</div></div>`;
 }
-export function pager(list, load, add, { empty = "Nothing here.", top = false, more: label = "Load more", auto = true } = {}) {
+export function pager(list, load, add, { empty = "Nothing here.", top = false, more: label = "Load more", auto = true, swap = false } = {}) {
   const tail = document.createElement("div"); tail.className = "more";
-  top ? list.before(tail) : list.after(tail);
+  // 22/12/2026: swap = pull-down / Refresh - the old cards stay on screen (no blank list, no skeleton) until the new
+  // first page is ready, then the list is swapped in one go with no fade-in. add() gets the box to fill as 3rd value.
+  const calm = swap && list.children.length > 0, box = calm ? list.cloneNode(false) : list;
+  if (!calm) top ? list.before(tail) : list.after(tail);
   let next = null, first = true, busy = false, done = false, shown = 0, alive = true;
   const near = () => { if (!tail.offsetParent) return false; const r = tail.getBoundingClientRect(); return r.top < innerHeight + 120 && r.bottom > -120; };
   const idle = () => { tail.innerHTML = done ? (shown ? "" : emptyBox(typeof empty === "function" ? empty() : empty)) : `<button class="btn small more-btn">${esc(label)}</button>`; const b = tail.querySelector(".more-btn"); if (b) b.onclick = go; };
@@ -398,7 +420,8 @@ export function pager(list, load, add, { empty = "Nothing here.", top = false, m
       if (!alive) return;
       const wasFirst = first; first = false; next = r.next ?? null; done = next == null;
       const h = document.documentElement.scrollHeight;
-      shown += add(r.items || [], wasFirst);
+      shown += add(r.items || [], wasFirst, box, calm && wasFirst);
+      if (calm && wasFirst) { list.replaceWith(box); top ? box.before(tail) : box.after(tail); }
       if (top && !wasFirst) window.scrollBy(0, document.documentElement.scrollHeight - h);   // keep your place when older messages appear above
     } catch (e) {
       busy = false; if (!alive) return;
@@ -469,6 +492,7 @@ export function setupComments(root, menu) {
   <div class="feed-wrap">
     <div class="row" style="justify-content:space-between"><b>Recent posts</b><button class="btn small refresh">↻ Refresh</button></div>
     <div class="hint rmsg" style="margin:-4px 2px 8px"></div>
+    <div class="hint cupd" style="margin:-4px 2px 8px"></div>
     <div class="feed"></div>
   </div>
   <div class="cview" hidden>
@@ -493,11 +517,11 @@ export function setupComments(root, menu) {
   const ago = (t) => { const d = (Date.now() - new Date(t)) / 864e5; return d < 1 ? "today" : d < 2 ? "yesterday" : d < 30 ? `${Math.floor(d)}d ago` : fmtD(t); };
   const showFeed = (on) => { $(".feed-wrap").hidden = !on; $(".style-card").style.display = on ? "" : "none"; $(".cview").hidden = on; (root.closest(".page") || root).classList.toggle("post-open", !on); };
 
-  function feed() {
+  function feed(calm = false) {
     const c = profiles.current();
     $(".who-slot").replaceChildren(whoLine(menu));
     $(".cbody").style.display = c ? "" : "none";
-    feedPager?.stop(); cPager?.stop(); posts = []; $(".feed").innerHTML = "";
+    feedPager?.stop(); cPager?.stop(); posts = []; if (!calm) $(".feed").innerHTML = "";
     if (!c) return;
     showFeed(true);
     styleCard(root);
@@ -505,9 +529,9 @@ export function setupComments(root, menu) {
     const q = profiles.q();
     feedPager = pager($(".feed"),
       async (after) => { const r = await api("GET", `/api/feed?limit=10&${q}${after ? `&after=${encodeURIComponent(after)}` : ""}`); return { items: r.data || [], next: r.next }; },
-      (items) => {
+      (items, first, box) => {
         posts.push(...items);
-        $(".feed").insertAdjacentHTML("beforeend", items.map((m) => {
+        box.insertAdjacentHTML("beforeend", items.map((m) => {
           const ps = pics(m), n = ps.length, k = kindIcon(m);
           return `<div class="plist-row post" data-id="${m.id}">
             <div class="pthumb"><img src="${esc(ps[0] || "")}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">${n > 1 ? `<span class="badge">1/${n}</span>` : k ? `<span class="badge">${k}</span>` : ""}</div>
@@ -516,9 +540,10 @@ export function setupComments(root, menu) {
               ${n > 1 ? `<div class="minis">${ps.slice(0, 5).map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join("")}${n > 5 ? `<span>+${n - 5}</span>` : ""}</div>` : ""}</div>
             <span class="chev">›</span></div>`;
         }).join(""));
-        $(".feed").querySelectorAll(".post:not([data-on])").forEach((d) => { d.dataset.on = 1; d.onclick = () => open(d.dataset.id); });
+        box.querySelectorAll(".post:not([data-on])").forEach((d) => { d.dataset.on = 1; d.onclick = () => open(d.dataset.id); });
+        if (first) stamp($(".cupd"));
         return items.length;
-      }, { empty: `No posts found on @${c.username}.`, more: "Load more posts" });
+      }, { empty: `No posts found on @${c.username}.`, more: "Load more posts", swap: calm });
   }
 
   function open(id) {
@@ -688,7 +713,7 @@ export function setupComments(root, menu) {
     countUp(box);
   }
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) feed(); });
-  return { show: async () => { await profiles.load().catch(() => {}); if (!posts.length || !current) feed(); }, refresh: () => (current ? open(current) : feed()) };
+  return { show: async () => { await profiles.load().catch(() => {}); if (!posts.length || !current) feed(); }, refresh: () => (current ? open(current) : feed(true)) };
 }
 
 // ---------------------------------------------------------------- Messages tab (DMs)
@@ -910,7 +935,7 @@ export function setupAuto(root, menu) {
       <button data-tab="hidden">Hidden<span class="n"></span></button>
       <button data-tab="skipped">Skipped<span class="n"></span></button>
     </div>
-    <div class="hint tabhelp"></div>
+    <div class="row" style="justify-content:space-between;align-items:center;margin:0"><div class="hint tabhelp"></div><span class="hint aupd"></span></div>
     <div class="simbar"></div>
     <div class="alist"></div>
   </div>`;
@@ -1243,8 +1268,8 @@ export function setupAuto(root, menu) {
     };
     paint();
   }
-  function load() {
-    lp?.stop(); $(".alist").innerHTML = ""; $(".simbar").innerHTML = "";
+  function load(calm = false) {
+    lp?.stop(); if (!calm) { $(".alist").innerHTML = ""; $(".simbar").innerHTML = ""; const u = $(".aupd"); u.classList.remove("upd"); u.textContent = ""; }
     // 22/12/2026: 💬 Comments is its own tab (your posts and their comments) - not shown under every list any more
     const page = root.closest(".page"); if (page) page.classList.toggle("show-comments", tab === "comments");
     if (tab === "comments") { $(".tabhelp").innerHTML = ""; return; }
@@ -1261,12 +1286,13 @@ export function setupAuto(root, menu) {
     const q = profiles.q(), t = tab;
     lp = pager($(".alist"),
       async (after) => { const r = await api("GET", `/api/auto/items?tab=${t}&limit=10&${q}${after ? `&after=${after}` : ""}`); return { items: r.data || [], next: r.next }; },
-      (items) => {
-        $(".alist").insertAdjacentHTML("beforeend", items.map(card).join(""));
-        appear($(".alist").querySelectorAll(".aitem:not([data-on])"));
-        $(".alist").querySelectorAll(".aitem:not([data-on])").forEach((el) => bindCard(el, items));
+      (items, first, box, quiet) => {
+        if (first) stamp($(".aupd"));
+        box.insertAdjacentHTML("beforeend", items.map(card).join(""));
+        if (!quiet) appear(box.querySelectorAll(".aitem:not([data-on])"));
+        box.querySelectorAll(".aitem:not([data-on])").forEach((el) => bindCard(el, items));
         return items.length;
-      }, { empty: { review: "Nothing waiting for you 🎉", planned: "Nothing planned.", replied: "No replies yet.", hidden: "Nothing hidden.", skipped: "Nothing skipped." }[t], more: "Load more", auto: false });
+      }, { empty: { review: "Nothing waiting for you 🎉", planned: "Nothing planned.", replied: "No replies yet.", hidden: "Nothing hidden.", skipped: "Nothing skipped." }[t], more: "Load more", auto: false, swap: calm });
     if (t === "review") paintSimbar();
   }
   function bindCard(el, items) {
@@ -1406,8 +1432,8 @@ export function setupAuto(root, menu) {
     tab = b.dataset.tab; root.querySelectorAll(".segs button").forEach((x) => x.classList.toggle("on", x === b)); load();
   }));
   window.addEventListener("profilechange", () => { if ((root.closest(".page") || root).classList.contains("active")) { status(); load(); } });
-  window.addEventListener("aitr:checked", () => { status(); load(); });      // 14/12/2026: Refresh in Comments -> Needs OK / Planned update at once
-  return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); status(); load(); }, refresh: () => Promise.all([status(), load()]) };
+  window.addEventListener("aitr:checked", () => { status(); load(true); });      // 14/12/2026: Refresh in Comments -> Needs OK / Planned update at once
+  return { show: async () => { if (profiles.list.length) profiles.load().catch(() => {}); else await profiles.load().catch(() => {}); status(); load(); }, refresh: () => Promise.all([status(), load(true)]) };
 }
 
 // ---------------------------------------------------------------- Dashboard tab
@@ -1687,9 +1713,9 @@ export function setupFans(root, menu) {
     $(".fbody").style.display = c ? "" : "none";
     if (!c) return;
     const q = profiles.q(), key = "fans:" + q, my = ++seq, saved = memo.get(key, 365 * 864e5), ref = $(".fref");
-    if (saved && !data) { data = saved.f; paint(); $(".fwhen").textContent = `From ${fmtDT(saved.at)}`; } else if (!data) paint();
+    if (saved && !data) { data = saved.f; paint(); stamp($(".fwhen"), saved.at); } else if (!data) paint();
     ref.disabled = true; ref.textContent = "Updating…";
-    try { const f = await api("GET", `/api/auto/fans?${q}`); if (my !== seq) return; data = f; memo.set(key, { f, at: Date.now() }); paint(); $(".fwhen").textContent = `Updated ${fmtDT(Date.now())}`; }
+    try { const f = await api("GET", `/api/auto/fans?${q}`); if (my !== seq) return; data = f; memo.set(key, { f, at: Date.now() }); paint(); stamp($(".fwhen")); }
     catch (e) { if (my === seq && !data) $(".fcontent").innerHTML = `<div class="card"><div class="hint">${esc(e.message)}</div></div>`; }
     finally { if (my === seq) { ref.disabled = false; ref.textContent = "↻ Refresh"; } }
   }
@@ -1743,8 +1769,8 @@ function aiBox(st, s) {
 // 21/12/2026: why a card is near the top (smart order) and 📚 when your saved answer was used
 // 22/12/2026: 🧠 the reply uses something the app remembers about them, 🤝 this post keeps what you promised them
 const whyTags = (i) => { const w = (i.why || []).filter((x) => /❓|🚀/.test(x)), f = (i.usedFacts || []).length ? [`📚 your answer: ${i.usedFacts.join(", ")}`] : [];
-  const m = i.memPromise ? ["🤝 your promise - this post"] : i.usedMemory ? ["🧠 remembers them"] : [];
-  return w.length || f.length || m.length ? `<div class="whys">${[...w, ...f, ...m].map((x) => `<span class="whytag${/📚/.test(x) ? " fact" : /🧠|🤝/.test(x) ? " mem" : ""}">${esc(x)}</span>`).join("")}</div>` : ""; };
+  const m = [...(i.memPromise ? ["🤝 your promise - this post"] : i.usedMemory ? ["🧠 remembers them"] : []), ...(i.langCheck ? ["🌐 check language"] : []), ...(i.autoTrust ? ["🛡️ auto"] : [])];
+  return w.length || f.length || m.length ? `<div class="whys">${[...w, ...f, ...m].map((x) => `<span class="whytag${/📚/.test(x) ? " fact" : /🧠|🤝/.test(x) ? " mem" : /🌐 check/.test(x) ? " lang" : /🛡️/.test(x) ? " auto" : ""}">${esc(x)}</span>`).join("")}</div>` : ""; };
 // 17/12/2026: ⭐ regulars / 💎 super fans / 🆕 first comment ever, and 💌 when the reply asks them to follow
 const fanTag = (i) => (i.fan ? `<span class="fantag ${i.fan.tier}">${i.fan.tier === "super" ? `💎 Super fan · ${i.fan.n} posts` : i.fan.tier === "regular" ? `⭐ Regular · ${i.fan.n} posts` : "🆕 First comment ever"}</span> ${i.fan.back ? `<span class="fantag back">💤 back after ${i.fan.back} days</span> ` : ""}` : "") + (i.followAsk ? `<a class="fantag ask" href="https://www.instagram.com/${encodeURIComponent(i.user)}/" target="_blank" rel="noopener" title="Open their profile - if Instagram shows “Follows you” / “Follow back”, they already follow you">💌 asks to follow · check profile ↗</a> <button class="btn small nofol">✓ Already follows me</button> ` : "");
 const chartBox = (title, sub, c, more = "") => `<div class="cwrap"><div class="ctitle">${title}${more ? info(more) : ""}</div>${sub ? `<div class="hint">${sub}</div>` : ""}<div class="cplot">${c.svg}<div class="ctip" hidden></div></div></div>`;
@@ -2023,11 +2049,46 @@ function paintMem(box, user, lines, at) {
 // ⚙️ settings sheet: 📚 saved answers, 🛡️ your word list, ✍️ learned from your edits (each loads when you open it)
 function partTwoSettings(box) {
   box.insertAdjacentHTML("beforeend", `
+    <details class="xsec tru"><summary>🧪 Trust score &amp; test set <span class="arr">▾</span></summary><div class="xin"></div></details>
     <details class="xsec ans"><summary>📚 Saved answers <span class="arr">▾</span></summary><div class="xin"></div></details>
     <details class="xsec wrd"><summary>🛡️ Your word list <span class="arr">▾</span></summary><div class="xin"></div></details>
     <details class="xsec edt"><summary>✍️ Learned from your edits <span class="arr">▾</span></summary><div class="xin"></div></details>`);
   const q = () => profiles.q();
-  const ans = box.querySelector(".ans"), wrd = box.querySelector(".wrd"), edt = box.querySelector(".edt");
+  const ans = box.querySelector(".ans"), wrd = box.querySelector(".wrd"), edt = box.querySelector(".edt"), tru = box.querySelector(".tru");
+  // 22/12/2026 🧪 Step 3: how often you approve each kind of reply as it is -> you may let a kind go out by itself
+  tru.ontoggle = async () => {
+    if (!tru.open) return; const x = tru.querySelector(".xin"); x.innerHTML = `<p class="hint">Loading…</p>`;
+    let T;
+    try { T = await api("GET", `/api/auto/trust?${q()}`); } catch (e) { x.innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
+    const chip = (k) => k.auto ? `<span class="tchip on">🛡️ Auto</span>` : k.ready ? `<span class="tchip ok">🟢 Ready</span>` : k.need ? `<span class="tchip">🟡 ${k.need} more</span>` : `<span class="tchip bad">🔴 needs 90%</span>`;
+    const paint = () => {
+      const t = T.test, d = (at) => new Date(at).toLocaleDateString("en-GB");
+      x.innerHTML = `<p class="hint">The app counts what you do with each kind of suggested reply: ✓ as it is, ✏️ changed, ✗ skipped. A kind is 🟢 <b>ready</b> after 30 answers with 90%+ approved as they were.</p>
+        <p class="hint">Only <b>you</b> can switch a kind to <b>Auto</b>: its replies then skip Needs OK and go to Planned (2 minutes to Undo, posting hours as usual). If you undo or change 3 of the last 10, it goes back to Needs OK by itself. 🌐 “check language” cards never go out by themselves.</p>
+        ${T.off ? `<div class="hint twarn">⚠️ ${esc((T.kinds.find((k) => k.k === T.off.k) || {}).name || T.off.k)} went back to Needs OK on ${d(T.off.at)} - you changed or undid 3 of the last 10.</div>` : ""}
+        <div class="tlist">${T.kinds.map((k) => `<div class="trow" data-k="${k.k}">
+          <div class="tname"><b>${esc(k.name)}</b>${chip(k)}</div>
+          <div class="ttrack"><div class="tfill${k.score >= 90 ? " good" : ""}" style="--w:${k.score || 0}%"></div><i style="left:90%"></i></div>
+          <div class="row" style="margin:2px 0 0;justify-content:space-between;align-items:center"><span class="hint">${k.n ? `${k.score}% as they were · ✓ ${k.ok} · ✏️ ${k.edit} · ✗ ${k.skip} (last ${k.n})` : "no answers yet"}</span>
+            <label class="tsw${k.ready || k.auto ? "" : " off"}"><input type="checkbox" class="tauto" ${k.auto ? "checked" : ""} ${k.ready || k.auto ? "" : "disabled"}> Auto</label></div></div>`).join("")}</div>
+        <div class="ctitle" style="margin-top:12px">🧪 Test set</div>
+        <p class="hint">${14} sample comments (greetings, praise, questions, flirty, other languages). The AI answers each one and the app checks your rules: no praising back, no “taste”, greet back only, right language, not the same reply twice. Uses about 14 AI replies of today's free credits.</p>
+        <div class="row"><button class="btn small primary trun">▶ Run the test</button><span class="hint tmsg"></span></div>
+        ${t ? `<div class="tres"><b>${t.pass} of ${t.total} passed</b> <span class="hint tupd"></span>
+          ${t.rows.map((r) => `<div class="tcase ${r.ok ? "ok" : "bad"}"><span>${r.ok ? "✅" : "❌"}</span><div><div class="hint">“${esc(r.text)}”</div><div>${esc(r.reply || "-")}${r.means && r.means !== r.reply ? ` <span class="hint">(${esc(r.means)})</span>` : ""}</div>${r.why ? `<div class="hint twhy">${esc(r.why)}</div>` : ""}</div></div>`).join("")}</div>` : ""}`;
+      if (t) stamp(x.querySelector(".tupd"), t.at, "Run");
+      x.querySelectorAll(".tauto").forEach((c) => (c.onchange = async () => {
+        const k = c.closest(".trow").dataset.k, name = T.kinds.find((y) => y.k === k).name;
+        if (c.checked && !confirm(`Switch ${name} to Auto?\n\nThese replies will go out without waiting for your OK (you get 2 minutes to Undo them in Planned).`)) { c.checked = false; return; }
+        try { T = await api("POST", `/api/auto/trust?${q()}`, { kind: k, auto: c.checked }); paint(); flash(c.checked ? `🛡️ ${name}: Auto on` : `${name}: back to Needs OK`); } catch (e) { c.checked = !c.checked; alert(e.message); }
+      }));
+      x.querySelector(".trun").onclick = async () => {
+        const b = x.querySelector(".trun"), m = x.querySelector(".tmsg"); b.disabled = true; m.innerHTML = `<span class="spin"></span> The AI is answering 14 comments… (about a minute)`;
+        try { T = await api("POST", `/api/auto/trust/test?${q()}`, {}); paint(); } catch (e) { m.textContent = e.message; b.disabled = false; }
+      };
+    };
+    paint();
+  };
   ans.ontoggle = async () => {
     if (!ans.open) return; const x = ans.querySelector(".xin"); x.innerHTML = `<p class="hint">Loading…</p>`;
     let list = [];

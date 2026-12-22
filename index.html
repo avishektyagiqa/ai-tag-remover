@@ -713,6 +713,20 @@
   .whytag.fact { background:rgba(34,211,238,.12); color:#67e8f9; }
   /* v79: 🧠 fan memory */
   .whytag.mem { background:rgba(167,139,250,.15); color:#c4b5fd; }
+  /* 22/12/2026: 🌐 check language / 🛡️ auto tags, 🧪 trust score + test set, "Updated 2 min ago" lines */
+  .whytag.lang { background:rgba(255,176,32,.16); color:#ffc861; } .whytag.auto { background:rgba(52,199,89,.15); color:#7ee2a0; }
+  .trow { padding:9px 0; border-bottom:1px solid rgba(255,255,255,.06); } .trow:last-child { border-bottom:0; }
+  .tname { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:5px; }
+  .tchip { font-size:11px; font-weight:700; border-radius:999px; padding:2px 8px; background:rgba(255,255,255,.08); color:var(--muted); white-space:nowrap; }
+  .tchip.ok { background:rgba(52,199,89,.16); color:#7ee2a0; } .tchip.on { background:var(--grad); color:#fff; } .tchip.bad { background:rgba(255,90,90,.14); color:#ff9b9b; }
+  .ttrack { position:relative; height:8px; border-radius:6px; background:rgba(255,255,255,.07); }
+  .ttrack .tfill { height:100%; width:var(--w); border-radius:6px; background:#7484fa; animation:mfill .8s cubic-bezier(.2,.8,.2,1) both; } .ttrack .tfill.good { background:#34c759; }
+  .ttrack i { position:absolute; top:-3px; bottom:-3px; width:2px; background:rgba(255,255,255,.45); border-radius:2px; }
+  .tsw { display:inline-flex; gap:6px; align-items:center; font-size:13px; font-weight:700; white-space:nowrap; } .tsw.off { opacity:.45; }
+  .twarn { color:var(--warn,#ffb020); margin:6px 0; }
+  .tres { margin-top:8px; } .tcase { display:grid; grid-template-columns:22px 1fr; gap:6px; padding:7px 0; border-top:1px solid rgba(255,255,255,.06); font-size:14px; }
+  .tcase.bad .twhy { color:#ff9b9b; }
+  .upd { font-variant-numeric:tabular-nums; } .aupd { white-space:nowrap; font-size:11.5px; }
   .memcard { margin-top:12px; }
   .membox.busy { opacity:.55; pointer-events:none; }
   .memln { display:flex; gap:8px; align-items:flex-start; padding:7px 0; border-bottom:1px solid var(--line); }
