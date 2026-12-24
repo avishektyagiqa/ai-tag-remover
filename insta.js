@@ -927,13 +927,13 @@ export function setupAuto(root, menu) {
       <div class="sheethead"><span class="grab"></span><b>⚙️ Comment settings</b><button class="sheetx" aria-label="Close">✕</button></div>
       <div class="astatus"><p class="hint">Loading...</p></div><div class="xsets"></div></div></div>
     <div class="segs">
-      <button data-tab="comments">💬 Comments</button>
       <button data-tab="pinned">📌 Pinned<span class="n pinn"></span></button>
       <button data-tab="review" class="on">Needs OK<span class="n"></span></button>
       <button data-tab="planned">Planned<span class="n"></span></button>
       <button data-tab="replied">Replied<span class="n"></span></button>
-      <button data-tab="hidden">Hidden<span class="n"></span></button>
       <button data-tab="skipped">Skipped<span class="n"></span></button>
+      <button data-tab="hidden">Hidden<span class="n"></span></button>
+      <button data-tab="comments">💬 Comments</button>
     </div>
     <div class="row" style="justify-content:space-between;align-items:center;margin:0"><div class="hint tabhelp"></div><span class="hint aupd"></span></div>
     <div class="simbar"></div>
@@ -942,7 +942,7 @@ export function setupAuto(root, menu) {
   const $ = (s) => root.querySelector(s);
   let tab = "review", lp = null, st = null;
   const HELP = {
-    pinned: "Replies to YOUR own comments (like a pinned question). They stay here only: no Needs OK cards, no notifications, and the bot never answers them by itself. Tap ↩ Reply to answer someone. New replies are counted on the tab until you open it. (Replies saying 'fake', AI or spam are still hidden automatically.)",
+    pinned: "YOUR own comments (like a pinned question), with their replies - a new one shows within about 15 minutes, even before anyone replies. They stay here only: no Needs OK cards, no notifications, and the bot never answers them by itself. Tap ↩ Reply to answer someone. New replies are counted on the tab until you open it. (Replies saying 'fake', AI or spam are still hidden automatically.)",
     review: "Comments waiting for you, most important first: super fans, regulars coming back, questions and the first hour of a new post. Edit the reply if you like, then ✓ to approve or ✗ to skip (or swipe). ▶ Review mode shows one card at a time. ✨ Approve together handles many similar ones at once. Nothing here is posted without your ✓, and after ✓ you have 2 minutes to Undo. When you change the AI's wording, it learns from your version.",
     planned: "Replies the bot will post in the next few minutes (your newest post first, one at a time, 7:45 AM - 11 PM). After you approve one there are 2 minutes to ↩ Undo. ✏️ Edit changes a reply before it goes out, ✗ cancels it, and Post now sends it after the 2-minute Undo time.",
     replied: "Today's replies. The list starts fresh every night at 11:30 PM (the helper still remembers them, so nobody gets a second reply). ✏️ Edit posts your corrected reply and deletes the old one (Instagram doesn't let apps change a posted reply). Undo deletes a reply from Instagram.",
@@ -1108,7 +1108,7 @@ export function setupAuto(root, menu) {
     let r; try { r = await api("GET", `/api/auto/pinned?${q}`); } catch (e) { box.innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
     if (tab !== "pinned") return;
     const me = (profiles.current() || {}).username;
-    if (!r.data.length) { box.innerHTML = emptyBox("No replies to your own comments yet 📌"); return; }
+    if (!r.data.length) { box.innerHTML = emptyBox("No comments of your own yet 📌"); return; }
     // 21/12/2026: collapsed - only your comment shows; a comment with new replies is highlighted; tap to open it
     box.innerHTML = r.data.map((p) => {
       const others = p.replies.filter((x) => !x.mine), fresh = others.filter((x) => x.new).length, isOpen = pinOpen.has(String(p.id));
