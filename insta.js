@@ -483,6 +483,15 @@ function styleCard(root) {
   el.querySelector(".style-sum").textContent = styleSummary(loadStyle(me));
 }
 
+// one tap on a comment -> it is in Notes
+const NOTE_BTN = `<button class="btn small ghost noteit">📝 Note</button>`;
+async function addNote(btn, n) {
+  btn.disabled = true;
+  try { const r = await api("POST", `/api/auto/notes?${profiles.q()}`, n); btn.textContent = r.already ? "✓ Already noted" : "✓ Noted"; }
+  catch (e) { btn.disabled = false; alert(e.message); }
+}
+const noteOf = (i) => ({ from: String(i.id), comment: i.text || "(GIF / sticker)", user: i.user, permalink: i.permalink });
+
 // ---------------------------------------------------------------- Comments tab
 export function setupComments(root, menu) {
   root.innerHTML = `<div class="who-slot"></div>
@@ -574,11 +583,12 @@ export function setupComments(root, menu) {
             ${(c.replies?.data || []).map((r) => `<div class="hint rline" style="margin-left:12px${open_.has(r.id) ? ";color:var(--text)" : ""}">↳ @${esc(r.username)}: ${ctext(r.text, m && m.permalink, r.username, r.timestamp)}${r.username && r.username !== me ? ` <button class="btn small rto" data-u="${esc(r.username)}" style="padding:2px 9px;font-size:12px;margin-left:4px">↩ Reply</button>` : ""}</div>`).join("")}
             ${own ? "" : `<div class="row">${s.list.map((t) => `<button class="btn small sug">${esc(t)}</button>`).join("")}</div>`}
             <textarea class="inp rtext" rows="2" placeholder="${own ? "Tap ↩ Reply next to someone, then write..." : "Write a reply..."}"></textarea>
-            <div class="row"><button class="btn small primary send">Reply</button><button class="btn small hide">${c.hidden ? "Unhide" : "Hide"}</button><button class="btn small del">Delete</button></div></div>`;
+            <div class="row"><button class="btn small primary send">Reply</button><button class="btn small hide">${c.hidden ? "Unhide" : "Hide"}</button><button class="btn small del">Delete</button>${NOTE_BTN}</div></div>`;
         }).join(""));
         $(".clist").querySelectorAll(".cm:not([data-on])").forEach((card) => {
           card.dataset.on = 1;
           const cid = card.dataset.id, c = all.find((x) => x.id === cid), box = card.querySelector(".rtext");
+          card.querySelector(".noteit").onclick = (e) => addNote(e.target, { from: cid, comment: c.text || "(GIF / sticker)", user: c.username, permalink: m && m.permalink });
           card.querySelectorAll(".sug").forEach((b) => (b.onclick = () => { box.value = b.textContent; box.focus(); }));
           // reply to someone who answered in this thread: Instagram puts it in the same thread, starting with @them
           card.querySelectorAll(".rto").forEach((b) => (b.onclick = () => { box.value = `@${b.dataset.u} ` + box.value.replace(/^@[\w.]+\s*/, ""); box.focus(); box.setSelectionRange(box.value.length, box.value.length); }));
@@ -934,6 +944,7 @@ export function setupAuto(root, menu) {
       <button data-tab="skipped">Skipped<span class="n"></span></button>
       <button data-tab="hidden">Hidden<span class="n"></span></button>
       <button data-tab="comments">💬 Comments</button>
+      <button data-tab="notes">📝 Notes</button>
     </div>
     <div class="row" style="justify-content:space-between;align-items:center;margin:0"><div class="hint tabhelp"></div><span class="hint aupd"></span></div>
     <div class="simbar"></div>
@@ -942,6 +953,7 @@ export function setupAuto(root, menu) {
   const $ = (s) => root.querySelector(s);
   let tab = "review", lp = null, st = null;
   const HELP = {
+    notes: "Ideas to remember, like what people ask you to make. Tap 📝 Note on any comment and it lands here, or write your own. ✏️ Edit changes a note, 🗑 removes it. Only you see them.",
     pinned: "YOUR own comments (like a pinned question), with their replies - a new one shows within about 15 minutes, even before anyone replies. They stay here only: no Needs OK cards, no notifications, and the bot never answers them by itself. Tap ↩ Reply to answer someone. New replies are counted on the tab until you open it. (Replies saying 'fake', AI or spam are still hidden automatically.)",
     review: "Comments waiting for you, most important first: super fans, regulars coming back, questions and the first hour of a new post. Edit the reply if you like, then ✓ to approve or ✗ to skip (or swipe). ▶ Review mode shows one card at a time. ✨ Approve together handles many similar ones at once. Nothing here is posted without your ✓, and after ✓ you have 2 minutes to Undo. When you change the AI's wording, it learns from your version.",
     planned: "Replies the bot will post in the next few minutes (your newest post first, one at a time, 7:45 AM - 11 PM). After you approve one there are 2 minutes to ↩ Undo. ✏️ Edit changes a reply before it goes out, ✗ cancels it, and Post now sends it after the 2-minute Undo time.",
@@ -1062,7 +1074,7 @@ export function setupAuto(root, menu) {
     } else if (i.action === "hidden" || i.action === "unhidden") {
       body = `<div class="row">${i.action === "hidden" ? `<button class="btn small unhide">Unhide</button>` : `<span class="hint">Unhidden ✓</span>`}${open}</div>`;
     } else if (i.action === "failed") body = `<div class="row">${open}</div>`;
-    return `<div class="card aitem" data-id="${i.id}">${head}${body}</div>`;
+    return `<div class="card aitem" data-id="${i.id}">${head}<div class="row" style="justify-content:flex-end;margin:0">${NOTE_BTN}</div>${body}</div>`;
   }
 
   // a card shrinks and flies to its tab button; the list closes the gap; the tab's number goes up with a little bump
@@ -1101,6 +1113,39 @@ export function setupAuto(root, menu) {
     el.animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 250 });
   }
 
+  // ---- 24/12/2026: 📝 Notes - ideas from comments (or typed), editable
+  async function loadNotes() {
+    const q = profiles.q(), box = $(".alist");
+    box.innerHTML = `<p class="hint">Loading...</p>`;
+    let list;
+    try { list = (await api("GET", `/api/auto/notes?${q}`)).data; } catch (e) { box.innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
+    const paint = () => {
+      if (tab !== "notes") return;
+      box.innerHTML = `<div class="card" style="grid-column:1/-1"><textarea class="inp nnew" rows="2" placeholder="Write a new note…"></textarea><div class="row"><button class="btn small primary nadd">＋ Add note</button></div></div>`
+        + (list.length ? "" : `<div style="grid-column:1/-1">${emptyBox("No notes yet 📝")}</div>`)
+        + list.map((n) => `<div class="card note" data-id="${n.id}">
+          <div class="ntext selectable" style="white-space:pre-wrap">${esc(n.text)}</div>
+          ${n.comment && n.comment !== n.text ? `<div class="hint selectable">💬 ${esc(n.comment)}</div>` : ""}
+          <div class="hint">${n.user ? "@" + esc(n.user) + " · " : ""}${fmtDT(n.at)}</div>
+          <div class="row"><button class="btn small nedit">✏️ Edit</button><button class="btn small ndel">🗑 Delete</button>${n.permalink ? `<a class="btn small ghost" href="${safeUrl(n.permalink)}" target="_blank" rel="noopener">↗ Open</a>` : ""}</div></div>`).join("");
+      const send = async (path, body, btn) => {
+        btn.disabled = true;
+        try { list = (await api("POST", `${path}?${q}`, body)).data; paint(); } catch (e) { btn.disabled = false; alert(e.message); }
+      };
+      box.querySelector(".nadd").onclick = (e) => { const t = box.querySelector(".nnew"); if (!t.value.trim()) return t.focus(); send("/api/auto/notes", { text: t.value }, e.target); };
+      box.querySelectorAll(".note").forEach((el) => {
+        const n = list.find((x) => x.id === el.dataset.id);
+        el.querySelector(".ndel").onclick = (e) => { if (confirm("Delete this note?")) send(`/api/auto/notes/${n.id}`, { delete: true }, e.target); };
+        el.querySelector(".nedit").onclick = () => {
+          el.innerHTML = `<textarea class="inp nbox" rows="4">${esc(n.text)}</textarea><div class="row"><button class="btn small primary nsave">Save</button><button class="btn small ncancel">Cancel</button></div>`;
+          const t = el.querySelector(".nbox"); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+          el.querySelector(".ncancel").onclick = paint;
+          el.querySelector(".nsave").onclick = (e) => { if (!t.value.trim()) return t.focus(); send(`/api/auto/notes/${n.id}`, { text: t.value }, e.target); };
+        };
+      });
+    };
+    paint();
+  }
   // ---- 16/12/2026: 📌 Pinned - your comment on top, everyone's replies under it
   async function loadPinned() {
     const q = profiles.q(), box = $(".alist");
@@ -1122,7 +1167,7 @@ export function setupAuto(root, menu) {
         <div class="pinreplies">${p.permalink ? `<a class="hint" href="${safeUrl(p.permalink)}" target="_blank" rel="noopener">↗ Open post</a>` : ""}${p.replies.map((x, k) => `<div class="pinr${x.mine ? " mine" : ""}${x.new ? " new" : ""}${k < p.replies.length - 25 ? " old" : ""}" data-r="${x.id}" data-u="${esc(x.user)}">
             <div class="row" style="justify-content:space-between;margin:0;gap:6px"><b>${x.mine ? "you" : `<button class="linkbtn fanbtn" data-u="${esc(x.user)}">@${esc(x.user)}</button>`}${x.new ? ` <span class="newdot">new</span>` : ""}${x.answered ? ` <span class="hint">✓ replied</span>` : ""}</b><span class="hint">${x.at ? fmtDT(x.at) : ""}</span></div>
             <div class="selectable">${esc(x.text)}</div>${x.en ? `<div class="tr">🌐 ${x.lang ? esc(x.lang) + " → " : ""}English: ${esc(x.en)}</div>` : ""}
-            ${x.mine ? "" : `<button class="btn small rto" style="margin-top:4px">↩ Reply</button><div class="rbox" hidden></div>`}
+            ${x.mine ? "" : `<button class="btn small rto" style="margin-top:4px">↩ Reply</button> ${NOTE_BTN}<div class="rbox" hidden></div>`}
           </div>`).join("")}
           ${p.replies.length > 25 ? `<button class="btn small showall">Show all ${p.replies.length}</button>` : ""}</div>
       </div>`;
@@ -1134,6 +1179,7 @@ export function setupAuto(root, menu) {
       if (on) { const n = c.querySelector(".pinr.new"); if (n) setTimeout(() => n.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" }), 60); }
     }));
     box.querySelectorAll(".fanbtn").forEach((x) => (x.onclick = () => openFan(x.dataset.u)));
+    box.querySelectorAll(".pinr .noteit").forEach((b) => (b.onclick = () => { const row = b.closest(".pinr"), p = r.data.find((x) => String(x.id) === b.closest(".pincard").dataset.id); addNote(b, { from: row.dataset.r, comment: row.querySelector(".selectable").textContent, user: row.dataset.u, permalink: p && p.permalink }); }));
     box.querySelectorAll(".pinr .rto").forEach((b) => (b.onclick = () => {
       const row = b.closest(".pinr"), card = b.closest(".pincard"), rb = row.querySelector(".rbox"), u = row.dataset.u;
       if (!rb.hidden) { rb.hidden = true; return; }
@@ -1232,11 +1278,13 @@ export function setupAuto(root, menu) {
           ${i.langName && i.means ? `<div class="hint">🌐 English: ${esc(strip(i.means))}</div>` : ""}
           ${ideas.length && !i.langName ? `<div class="alts"><div class="trh">💡 Or tap one:</div>${ideas.map((a) => `<button class="altbtn">${esc(strip(a))}</button>`).join("")}</div>` : ""}
           ${i.permalink ? `<a class="btn small ghost" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener">↗ Open post</a>` : ""}
+          ${NOTE_BTN}
         </div>
         <div class="rvacts"><button class="btn no">✗ Skip</button><button class="btn ghost later">Later</button><button class="btn primary ok">✓ Approve</button></div>
         <p class="hint" style="text-align:center">Swipe the card → to approve, ← to skip.</p>`;
       const c = S.body.querySelector(".rvcard"), rt = c.querySelector(".rtext");
       c.querySelector(".fanbtn").onclick = () => openFan(i.user);
+      c.querySelector(".noteit").onclick = (e) => addNote(e.target, noteOf(i));
       c.querySelectorAll(".altbtn").forEach((x) => (x.onclick = () => { const old = strip(rt.value); rt.value = (i.user ? "@" + i.user + " " : "") + x.textContent; x.textContent = old; }));
       const next = (dir) => {
         const go = () => { k++; paint(); };
@@ -1275,6 +1323,7 @@ export function setupAuto(root, menu) {
     if (tab === "comments") { $(".tabhelp").innerHTML = ""; return; }
     $(".tabhelp").innerHTML = `About this list${info(esc(HELP[tab]))}`;
     if (tab === "pinned") return loadPinned();
+    if (tab === "notes") return loadNotes();
     // Replied tab: stays until you clear it (Clear all) or remove items one by one
     if (tab === "replied") {
       $(".tabhelp").insertAdjacentHTML("beforeend", ` <button class="btn small clear-all" style="margin-top:6px">Clear all</button>`);
@@ -1297,6 +1346,7 @@ export function setupAuto(root, menu) {
   }
   function bindCard(el, items) {
           el.dataset.on = 1;
+          { const nb = el.querySelector(".noteit"), it = items.find((x) => String(x.id) === el.dataset.id); if (nb && it) nb.onclick = () => addNote(nb, noteOf(it)); }
           const id = el.dataset.id, op = (name, body) => inLine(() => api("POST", `/api/auto/items/${id}/${name}?${profiles.q()}`, body));
           const done = (msg) => { pop(el); el.style.transition = "opacity .3s"; el.style.opacity = 0.45; el.querySelectorAll("button,textarea").forEach((b) => (b.disabled = true)); el.insertAdjacentHTML("beforeend", `<div class="hint">${msg}</div>`); status(); };
           const b = (sel, fn) => { const x = el.querySelector(sel); if (x) x.onclick = async () => { try { await fn(); } catch (e) { alert(e.message); } }; };
