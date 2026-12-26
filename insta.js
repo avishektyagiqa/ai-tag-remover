@@ -1045,7 +1045,7 @@ export function setupAuto(root, menu) {
 
   // 26/12/2026 🪄: tell Gemma what you want ("write a shayari") - what it writes goes into the reply box
   const ASK_BOX = `<div class="askbox"><div class="trh">🪄 Tell Gemma what you want</div>
-    <div class="askrow"><input class="inp asktext" type="text" maxlength="500" enterkeyhint="go" placeholder="e.g. write a shayari for them"><button class="btn small askmic" title="Speak instead of typing" aria-label="Speak">🎤</button><button class="btn small askgo">✨ Write</button></div>
+    <div class="askrow"><textarea class="inp asktext" rows="3" maxlength="500" enterkeyhint="go" placeholder="e.g. write a shayari for them"></textarea><div class="askbtns"><button class="btn small askmic" title="Speak instead of typing" aria-label="Speak">🎤 Speak</button><button class="btn small askgo">✨ Write</button></div></div>
     <div class="hint askmsg"></div></div>`;
   // 🎤 recording -> 16 kHz mono WAV (every phone records a different format; this one the helper can always read)
   async function wavBase64(blob) {
@@ -1078,42 +1078,47 @@ export function setupAuto(root, menu) {
       r.ondataavailable = (e) => parts.push(e.data);
       r.onstop = async () => {
         clearTimeout(limit); clearInterval(gone); stream.getTracks().forEach((t) => t.stop()); rec = null;
-        mic.classList.remove("on"); mic.textContent = "🎤";
+        mic.classList.remove("on"); mic.textContent = "🎤 Speak";
         if (!box.isConnected) return;
         mic.disabled = true; msg.textContent = "Writing down what you said…";
         try {
           const d = await api("POST", "/api/ai/hear", { audio: await wavBase64(new Blob(parts, { type: r.mimeType })) });
-          inp.value = `${inp.value.trim()} ${d.text}`.trim().slice(0, 500);
+          inp.value = `${inp.value.trim()} ${d.text}`.trim().slice(0, 500); inp.dispatchEvent(new Event("input"));
           msg.textContent = "Check the words in the box, then tap ✨ Write.";
         } catch (e) { msg.textContent = e.message; }
         mic.disabled = false;
       };
       r.start(); rec = r; starting = false;
-      mic.classList.add("on"); mic.textContent = "⏹"; msg.textContent = "Listening… speak now, then tap ⏹.";
+      mic.classList.add("on"); mic.textContent = "⏹ Stop";msg.textContent = "Listening… speak now, then tap ⏹.";
     };
   }
   function bindAsk(box, it) {                    // box = the card that holds .rtext and .askbox
     const inp = box.querySelector(".asktext"); if (!inp || !it) return;
     bindMic(box);
     const btn = box.querySelector(".askgo"), msg = box.querySelector(".askmsg"), rt = box.querySelector(".rtext");
+    inp.oninput = () => { inp.style.height = "auto"; inp.style.height = `${inp.scrollHeight + 2}px`; };   // grows so all of it can be read
+    let tried = [], last = "", base = "";       // what Gemma already wrote on this card: "Write" again must give a new one
     const go = async () => {
       const want = inp.value.trim(); if (!want) return inp.focus();
       if (btn.disabled) return;
       btn.disabled = true; btn.textContent = "✨ writing…"; msg.textContent = "";
       const old = rt.value, en = box.querySelector(".entext"), oldEn = en ? en.value : "", wasAsked = box.dataset.asked || "";
       try {
-        const d = await api("POST", "/api/ai/ask", { want, text: it.text, user: it.user, history: it.history || [], current: old, ...(it.langName ? { lang: it.langName, en: it.en } : {}) });
+        const again = want.toLowerCase() === last;
+        if (!again) base = old;                  // a new request works on what is in the box; a repeat starts where the first one did
+        const d = await api("POST", "/api/ai/ask", { want, text: it.text, user: it.user, history: it.history || [], current: again ? base : old, tried, again, ...(it.langName ? { lang: it.langName, en: it.en } : {}) });
         rt.value = `${it.user ? "@" + it.user + " " : ""}${d.reply}`;
         rt.rows = Math.min(8, Math.max(rt.rows, d.reply.split("\n").length + 1));
         box.dataset.asked = "1";
+        last = want.toLowerCase(); tried = [...tried, d.reply].slice(-5);
         if (en) { en.value = d.means || ""; const m = box.querySelector(".means"); if (m) m.textContent = ""; }
-        msg.innerHTML = `Written in the reply box above - check it, then ✓ Approve.${!en && d.means ? `<br>🌐 English: ${esc(d.means)}` : ""} <button class="askundo">↩ Put back the old reply</button>`;
+        msg.innerHTML = `Written in the reply box above - check it, then ✓ Approve. Don't like it? Tap ✨ Write again for another.${!en && d.means ? `<br>🌐 English: ${esc(d.means)}` : ""} <button class="askundo">↩ Put back the old reply</button>`;
         msg.querySelector(".askundo").onclick = () => { rt.value = old; if (en) en.value = oldEn; box.dataset.asked = wasAsked; msg.textContent = ""; };
       } catch (e) { msg.textContent = e.message; }
       btn.disabled = false; btn.textContent = "✨ Write";
     };
     btn.onclick = go;
-    inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } };
+    inp.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); } };
   }
   function card(i) {
     const pic = i.thumb ? `<img class="athumb" src="${esc(i.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : "";
