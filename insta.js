@@ -1047,49 +1047,63 @@ export function setupAuto(root, menu) {
   const ASK_BOX = `<div class="askbox"><div class="trh">🪄 Tell Gemma what you want</div>
     <div class="askrow"><textarea class="inp asktext" rows="3" maxlength="500" enterkeyhint="go" placeholder="e.g. write a shayari for them"></textarea><div class="askbtns"><button class="btn small askmic" title="Speak instead of typing" aria-label="Speak">🎤 Speak</button><button class="btn small askgo">✨ Write</button></div></div>
     <div class="hint askmsg"></div></div>`;
-  // 🎤 recording -> 16 kHz mono WAV (every phone records a different format; this one the helper can always read)
-  async function wavBase64(blob) {
-    const AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
-    let buf; try { buf = await ac.decodeAudioData(await blob.arrayBuffer()); } finally { ac.close(); }
-    const off = new OfflineAudioContext(1, Math.ceil(buf.duration * 16000), 16000), src = off.createBufferSource();
-    src.buffer = buf; src.connect(off.destination); src.start();
-    const pcm = (await off.startRendering()).getChannelData(0), v = new DataView(new ArrayBuffer(44 + pcm.length * 2));
-    const word = (at, t) => [...t].forEach((c, k) => v.setUint8(at + k, c.charCodeAt(0)));
-    word(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); word(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-    v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); word(36, "data"); v.setUint32(40, pcm.length * 2, true);
-    pcm.forEach((x, k) => v.setInt16(44 + k * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
+  // 🎤 sound -> 16 kHz mono WAV (the same on every phone, and readable at any moment - so words can show while you talk)
+  function wavBase64(chunks, rate) {
+    const all = new Float32Array(chunks.reduce((n, c) => n + c.length, 0)); let at = 0; for (const c of chunks) { all.set(c, at); at += c.length; }
+    const step = rate / 16000, n = Math.floor(all.length / step), v = new DataView(new ArrayBuffer(44 + n * 2));
+    const word = (p, t) => [...t].forEach((c, k) => v.setUint8(p + k, c.charCodeAt(0)));
+    word(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); word(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); word(36, "data"); v.setUint32(40, n * 2, true);
+    for (let k = 0; k < n; k++) {
+      const from = Math.floor(k * step), to = Math.max(from + 1, Math.floor((k + 1) * step)); let sum = 0;
+      for (let j = from; j < to; j++) sum += all[j] || 0;
+      v.setInt16(44 + k * 2, Math.max(-1, Math.min(1, sum / (to - from))) * 32767, true);
+    }
     const bytes = new Uint8Array(v.buffer); let bin = "";
     for (let k = 0; k < bytes.length; k += 32768) bin += String.fromCharCode(...bytes.subarray(k, k + 32768));
     return btoa(bin);
   }
   function bindMic(box) {
     const mic = box.querySelector(".askmic"), inp = box.querySelector(".asktext"), msg = box.querySelector(".askmsg"); if (!mic) return;
-    let rec = null, starting = false;
+    let stop = null, starting = false;
     mic.onclick = async () => {
-      if (rec) return rec.stop();                // second tap = finished speaking
+      if (stop) return stop();                   // second tap = finished speaking
       if (starting) return;
       starting = true;
-      let stream;
-      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-      catch { msg.textContent = "The mic isn't allowed here. Tap the box and use the 🎤 on your phone's keyboard instead."; starting = false; return; }
-      const parts = [], r = new MediaRecorder(stream);
-      const limit = setTimeout(() => r.state === "recording" && r.stop(), 60000);
-      const gone = setInterval(() => { if (!box.isConnected && r.state === "recording") r.stop(); }, 500);   // the card left the screen: mic off
-      r.ondataavailable = (e) => parts.push(e.data);
-      r.onstop = async () => {
-        clearTimeout(limit); clearInterval(gone); stream.getTracks().forEach((t) => t.stop()); rec = null;
-        mic.classList.remove("on"); mic.textContent = "🎤 Speak";
-        if (!box.isConnected) return;
-        mic.disabled = true; msg.textContent = "Writing down what you said…";
-        try {
-          const d = await api("POST", "/api/ai/hear", { audio: await wavBase64(new Blob(parts, { type: r.mimeType })) });
-          inp.value = `${inp.value.trim()} ${d.text}`.trim().slice(0, 500); inp.dispatchEvent(new Event("input"));
-          msg.textContent = "Check the words in the box, then tap ✨ Write.";
-        } catch (e) { msg.textContent = e.message; }
-        mic.disabled = false;
+      let stream, ac;
+      try {
+        ac = new (window.AudioContext || window.webkitAudioContext)();   // made on the tap itself (iPhone needs that)
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        await ac.resume();
+      } catch { ac?.close(); stream?.getTracks().forEach((t) => t.stop()); msg.textContent = "The mic isn't allowed here. Tap the box and use the 🎤 on your phone's keyboard instead."; starting = false; return; }
+      const chunks = [], src = ac.createMediaStreamSource(stream), node = ac.createScriptProcessor(4096, 1, 1);
+      node.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      src.connect(node); node.connect(ac.destination);
+      const typed = inp.value.trim(), began = Date.now();
+      let over = false, busy = false, askedAt = began, heard = 0;
+      const show = (text) => { inp.value = `${typed} ${text}`.trim().slice(0, 500); inp.dispatchEvent(new Event("input")); };
+      const listen = () => api("POST", "/api/ai/hear", { audio: wavBase64(chunks, ac.sampleRate) });
+      // while you talk: every few seconds, what was said so far (less often as it gets longer - saves the free allowance)
+      const live = async () => {
+        if (!box.isConnected) return stop();     // the card left the screen: mic off
+        const now = Date.now();
+        if (now - began >= 60000) return stop();
+        if (busy || chunks.length === heard || now - askedAt < Math.max(2000, (now - began) / 5)) return;
+        busy = true; askedAt = now; heard = chunks.length;
+        try { const d = await listen(); if (!over) show(d.text); } catch { /* nothing clear yet */ }
+        busy = false;
       };
-      r.start(); rec = r; starting = false;
-      mic.classList.add("on"); mic.textContent = "⏹ Stop";msg.textContent = "Listening… speak now, then tap ⏹.";
+      const tick = setInterval(live, 500);
+      stop = async () => {
+        over = true; stop = null; clearInterval(tick); node.onaudioprocess = null; src.disconnect(); node.disconnect();
+        stream.getTracks().forEach((t) => t.stop());
+        mic.classList.remove("on"); mic.textContent = "🎤 Speak"; mic.disabled = true; msg.textContent = "Checking the words once more…";
+        try { show((await listen()).text); msg.textContent = "Check the words in the box, then tap ✨ Write."; }
+        catch (e) { msg.textContent = e.message; }
+        mic.disabled = false; ac.close();
+      };
+      starting = false;
+      mic.classList.add("on"); mic.textContent = "⏹ Stop"; msg.textContent = "Listening… your words show as you talk. Tap ⏹ when done.";
     };
   }
   function bindAsk(box, it) {                    // box = the card that holds .rtext and .askbox
