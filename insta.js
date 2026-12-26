@@ -1045,10 +1045,56 @@ export function setupAuto(root, menu) {
 
   // 26/12/2026 🪄: tell Gemma what you want ("write a shayari") - what it writes goes into the reply box
   const ASK_BOX = `<div class="askbox"><div class="trh">🪄 Tell Gemma what you want</div>
-    <div class="askrow"><input class="inp asktext" type="text" maxlength="500" enterkeyhint="go" placeholder="e.g. write a shayari for them"><button class="btn small askgo">✨ Write</button></div>
+    <div class="askrow"><input class="inp asktext" type="text" maxlength="500" enterkeyhint="go" placeholder="e.g. write a shayari for them"><button class="btn small askmic" title="Speak instead of typing" aria-label="Speak">🎤</button><button class="btn small askgo">✨ Write</button></div>
     <div class="hint askmsg"></div></div>`;
+  // 🎤 recording -> 16 kHz mono WAV (every phone records a different format; this one the helper can always read)
+  async function wavBase64(blob) {
+    const AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
+    let buf; try { buf = await ac.decodeAudioData(await blob.arrayBuffer()); } finally { ac.close(); }
+    const off = new OfflineAudioContext(1, Math.ceil(buf.duration * 16000), 16000), src = off.createBufferSource();
+    src.buffer = buf; src.connect(off.destination); src.start();
+    const pcm = (await off.startRendering()).getChannelData(0), v = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+    const word = (at, t) => [...t].forEach((c, k) => v.setUint8(at + k, c.charCodeAt(0)));
+    word(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); word(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); word(36, "data"); v.setUint32(40, pcm.length * 2, true);
+    pcm.forEach((x, k) => v.setInt16(44 + k * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
+    const bytes = new Uint8Array(v.buffer); let bin = "";
+    for (let k = 0; k < bytes.length; k += 32768) bin += String.fromCharCode(...bytes.subarray(k, k + 32768));
+    return btoa(bin);
+  }
+  function bindMic(box) {
+    const mic = box.querySelector(".askmic"), inp = box.querySelector(".asktext"), msg = box.querySelector(".askmsg"); if (!mic) return;
+    let rec = null, starting = false;
+    mic.onclick = async () => {
+      if (rec) return rec.stop();                // second tap = finished speaking
+      if (starting) return;
+      starting = true;
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+      catch { msg.textContent = "The mic isn't allowed here. Tap the box and use the 🎤 on your phone's keyboard instead."; starting = false; return; }
+      const parts = [], r = new MediaRecorder(stream);
+      const limit = setTimeout(() => r.state === "recording" && r.stop(), 60000);
+      const gone = setInterval(() => { if (!box.isConnected && r.state === "recording") r.stop(); }, 500);   // the card left the screen: mic off
+      r.ondataavailable = (e) => parts.push(e.data);
+      r.onstop = async () => {
+        clearTimeout(limit); clearInterval(gone); stream.getTracks().forEach((t) => t.stop()); rec = null;
+        mic.classList.remove("on"); mic.textContent = "🎤";
+        if (!box.isConnected) return;
+        mic.disabled = true; msg.textContent = "Writing down what you said…";
+        try {
+          const d = await api("POST", "/api/ai/hear", { audio: await wavBase64(new Blob(parts, { type: r.mimeType })) });
+          inp.value = `${inp.value.trim()} ${d.text}`.trim().slice(0, 500);
+          msg.textContent = "Check the words in the box, then tap ✨ Write.";
+        } catch (e) { msg.textContent = e.message; }
+        mic.disabled = false;
+      };
+      r.start(); rec = r; starting = false;
+      mic.classList.add("on"); mic.textContent = "⏹"; msg.textContent = "Listening… speak now, then tap ⏹.";
+    };
+  }
   function bindAsk(box, it) {                    // box = the card that holds .rtext and .askbox
     const inp = box.querySelector(".asktext"); if (!inp || !it) return;
+    bindMic(box);
     const btn = box.querySelector(".askgo"), msg = box.querySelector(".askmsg"), rt = box.querySelector(".rtext");
     const go = async () => {
       const want = inp.value.trim(); if (!want) return inp.focus();
