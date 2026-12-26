@@ -967,7 +967,7 @@ export function setupAuto(root, menu) {
   // 19/12/2026: the settings live in a sheet that slides up from the bottom - the list of cards starts at the top
   const sheet = $(".asheet"), openSheet = (on) => { sheet.classList.toggle("open", on); sheet.setAttribute("aria-hidden", on ? "false" : "true"); document.body.classList.toggle("noscroll", on); };
   $(".abar").onclick = () => openSheet(true);
-  partTwoSettings($(".xsets"));            // 21/12/2026: 📚 saved answers, 🛡️ word list, ✍️ learned edits
+  partTwoSettings($(".xsets"), bindMic);          // 21/12/2026: 📚 saved answers, 🛡️ word list, ✍️ learned edits
   $(".sheetx").onclick = $(".sheetbg").onclick = () => openSheet(false);
   { let y0 = null; const head = $(".sheethead");                     // drag the top of the sheet down to close it
     head.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
@@ -1046,7 +1046,7 @@ export function setupAuto(root, menu) {
   // 26/12/2026 🪄: tell Gemma what you want ("write a shayari") - what it writes goes into the reply box
   const ASK_BOX = `<div class="askbox"><div class="trh">🪄 Tell Gemma what you want</div>
     <div class="askrow"><textarea class="inp asktext" rows="3" maxlength="500" enterkeyhint="go" placeholder="e.g. write a shayari for them"></textarea><div class="askbtns"><button class="btn small askmic" title="Speak instead of typing" aria-label="Speak">🎤 Speak</button><button class="btn small askgo">✨ Write</button></div></div>
-    <div class="hint askmsg"></div></div>`;
+    <div class="hint askmsg"></div><button class="askrule">📌 Make this a rule for next time</button></div>`;
   // 🎤 sound -> 16 kHz mono WAV (the same on every phone, and readable at any moment - so words can show while you talk)
   function wavBase64(chunks, rate) {
     const all = new Float32Array(chunks.reduce((n, c) => n + c.length, 0)); let at = 0; for (const c of chunks) { all.set(c, at); at += c.length; }
@@ -1132,6 +1132,16 @@ export function setupAuto(root, menu) {
       btn.disabled = false; btn.textContent = "✨ Write";
     };
     btn.onclick = go;
+    const rule = box.querySelector(".askrule");
+    if (rule) rule.onclick = async () => {
+      const want = inp.value.trim(); if (!want) { msg.textContent = "Type or speak what you want first, then make it a rule."; return inp.focus(); }
+      const t = prompt("Gemma will follow this for new comments. Say for which messages, and what to do:", `When someone writes something like "${String(it.text || "").slice(0, 80)}": ${want}`);
+      if (!t || !t.trim()) return;
+      rule.disabled = true;
+      try { await api("POST", `/api/auto/rules?${profiles.q()}`, { add: t }); msg.textContent = "📌 Saved. See all your rules in the settings, under Teach Gemma."; }
+      catch (e) { msg.textContent = e.message; }
+      rule.disabled = false;
+    };
     inp.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); } };
   }
   function card(i) {
@@ -2206,8 +2216,9 @@ function paintMem(box, user, lines, at) {
 }
 
 // ⚙️ settings sheet: 📚 saved answers, 🛡️ your word list, ✍️ learned from your edits (each loads when you open it)
-function partTwoSettings(box) {
+function partTwoSettings(box, bindMic) {
   box.insertAdjacentHTML("beforeend", `
+    <details class="xsec rul"><summary>📌 Teach Gemma <span class="arr">▾</span></summary><div class="xin"></div></details>
     <details class="xsec tru"><summary>🧪 Trust score &amp; test set <span class="arr">▾</span></summary><div class="xin"></div></details>
     <details class="xsec ans"><summary>📚 Saved answers <span class="arr">▾</span></summary><div class="xin"></div></details>
     <details class="xsec wrd"><summary>🛡️ Your word list <span class="arr">▾</span></summary><div class="xin"></div></details>
@@ -2245,6 +2256,33 @@ function partTwoSettings(box) {
         const b = x.querySelector(".trun"), m = x.querySelector(".tmsg"); b.disabled = true; m.innerHTML = `<span class="spin"></span> The AI is answering 14 comments… (about a minute)`;
         try { T = await api("POST", `/api/auto/trust/test?${q()}`, {}); paint(); } catch (e) { m.textContent = e.message; b.disabled = false; }
       };
+    };
+    paint();
+  };
+  // 📌 26/12/2026: her own rules - "when someone asks X, reply like this" (spoken or typed, editable)
+  const rul = box.querySelector(".rul");
+  rul.ontoggle = async () => {
+    if (!rul.open) return; const x = rul.querySelector(".xin"); x.innerHTML = `<p class="hint">Loading…</p>`;
+    let list = [];
+    try { list = (await api("GET", `/api/auto/rules?${q()}`)).rules; } catch (e) { x.innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
+    const paint = () => {
+      x.innerHTML = `<p class="hint">Tell Gemma how to answer a kind of message. Example: <i>When someone asks for a shayari, write two lines in Hinglish.</i> A new comment that fits gets a reply written that way, marked 📌, and waits in Needs OK for your ✓. Not used for emoji-only comments, greetings, or comments you already have a saved reply for.</p>
+        <div class="askbox rnew"><div class="askrow"><textarea class="inp asktext" rows="3" maxlength="300" placeholder="When someone asks…, reply…"></textarea><div class="askbtns"><button class="btn small askmic">🎤 Speak</button><button class="btn small primary radd">📌 Save rule</button></div></div><div class="hint askmsg"></div></div>
+        ${list.length ? `<div class="trh" style="margin-top:10px">Your rules (${list.length} of 20)</div>` : `<p class="hint">No rules yet.</p>`}
+        ${list.map((r, k) => `<div class="rulerow" data-k="${k}"><textarea class="inp rtxt" rows="2" maxlength="300">${esc(r.t)}</textarea><div class="row" style="margin:4px 0 0"><button class="btn small rsave">Save change</button><button class="btn small rdel">🗑 Delete</button></div></div>`).join("")}`;
+      const nb = x.querySelector(".rnew"), t = nb.querySelector(".asktext"), m = nb.querySelector(".askmsg");
+      t.oninput = () => { t.style.height = "auto"; t.style.height = `${t.scrollHeight + 2}px`; };
+      bindMic(nb);
+      const send = async (body, done) => {
+        try { list = (await api("POST", `/api/auto/rules?${q()}`, body)).rules; paint(); flash(done); }
+        catch (e) { m.textContent = e.message; }
+      };
+      x.querySelector(".radd").onclick = () => { if (!t.value.trim()) return t.focus(); send({ add: t.value }, "📌 Rule saved"); };
+      x.querySelectorAll(".rulerow").forEach((row) => {
+        const k = +row.dataset.k;
+        row.querySelector(".rsave").onclick = () => send({ rules: list.map((r, n) => (n === k ? { ...r, t: row.querySelector(".rtxt").value } : r)) }, "✓ Rule changed");
+        row.querySelector(".rdel").onclick = () => { if (confirm("Delete this rule?")) send({ rules: list.filter((r, n) => n !== k) }, "Rule deleted"); };
+      });
     };
     paint();
   };
