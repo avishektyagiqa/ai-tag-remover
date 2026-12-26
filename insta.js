@@ -1524,42 +1524,53 @@ function chartTip(wrap, pts) {           // pts: [{x, label}] in svg viewBox uni
   };
   svg.onpointermove = show; svg.onpointerdown = show; svg.onpointerleave = () => (tip.hidden = true);
 }
-function barsSvg(vals, labels, fmt = (v) => v, tickEvery = 1) {
-  const W = 320, Hh = 120, pad = 18, n = vals.length, slot = (W - 8) / n, bw = Math.min(24, slot - 2), max = Math.max(1, ...vals);
-  const y = (v) => Hh - pad - ((Hh - pad - 14) * v) / max, mi = vals.indexOf(Math.max(...vals));
-  let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img"><line x1="4" x2="${W - 4}" y1="${Hh - pad}" y2="${Hh - pad}" class="axis"/>`;
+// 26/12/2026: every chart has a scale (round numbers on the left with faint lines), so heights can be read
+const GL = 30;                                        // room for the scale
+function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(1, x)))); return Math.max(1, [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => k >= x && Number.isInteger(k)) || 10 * p); }
+export function niceScale(lo, hi, parts = 3) {
+  if (hi <= lo) hi = lo + 1;
+  const step = niceStep((hi - lo) / parts), a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step, ticks = [];
+  for (let v = a; v <= b; v += step) ticks.push(v);
+  return { lo: a, hi: b, ticks };
+}
+const shortNum = (v) => (Math.abs(v) >= 10000 ? (v / 1000).toLocaleString("en-US", { maximumFractionDigits: 1 }) + "k" : v.toLocaleString("en-US"));
+const gridSvg = (ticks, y, W, x0 = GL, right = 4) => ticks.map((t) => `<line x1="${x0}" x2="${W - right}" y1="${y(t)}" y2="${y(t)}" stroke="currentColor" opacity=".13"/><text x="${x0 - 4}" y="${y(t) + 3}" class="tick" text-anchor="end">${esc(shortNum(t))}</text>`).join("");
+function barsSvg(vals, labels, fmt = (v) => v, tickEvery = 1, faded = () => false) {
+  const W = 320, Hh = 130, pad = 18, n = vals.length, slot = (W - GL - 4) / n, bw = Math.max(1, Math.min(24, slot - 2));
+  const sc = niceScale(0, Math.max(1, ...vals)), y = (v) => Hh - pad - ((Hh - pad - 14) * v) / sc.hi, mi = vals.indexOf(Math.max(...vals.filter((v, i) => !faded(i))));
+  let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img">${gridSvg(sc.ticks, y, W)}<line x1="${GL}" x2="${W - 4}" y1="${Hh - pad}" y2="${Hh - pad}" class="axis"/>`;
   const pts = [];
   vals.forEach((v, i) => {
-    const cx = 4 + slot * i + slot / 2, x = cx - bw / 2, top = y(v), h = Hh - pad - top;
-    if (h > 0.5) { const r = Math.min(4, h); s += `<path d="M${x},${Hh - pad} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${Hh - pad} Z" fill="${CH}" class="cbar" style="--i:${i}"/>`; }
+    const cx = GL + slot * i + slot / 2, x = cx - bw / 2, top = y(v), h = Hh - pad - top;
+    if (h > 0.5) { const r = Math.min(4, h, bw / 2); s += `<path d="M${x},${Hh - pad} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${Hh - pad} Z" fill="${CH}"${faded(i) ? ' opacity=".4"' : ""} class="cbar" style="--i:${i}"/>`; }
     if (i % tickEvery === 0) s += `<text x="${cx}" y="${Hh - 4}" class="tick" text-anchor="middle">${esc(labels[i])}</text>`;
-    if (i === mi && v > 0) s += `<text x="${cx}" y="${top - 4}" class="val" text-anchor="middle">${esc(fmt(v))}</text>`;
+    if (v > 0 && (n <= 10 || i === mi)) s += `<text x="${Math.min(W - 16, cx)}" y="${top - 4}" class="val" text-anchor="middle">${esc(Number(v).toLocaleString())}</text>`;
     pts.push({ x: cx, label: `${labels[i]}: ${fmt(v)}` });
   });
   return { svg: s + `</svg>`, pts };
 }
 function lineSvg(points, fmt = (v) => v) {   // points: [[label, value]]
-  const W = 320, Hh = 130, pad = 18, vals = points.map((p) => p[1]), lo = Math.min(...vals), hi = Math.max(...vals), span = Math.max(1, hi - lo);
-  const x = (i) => 8 + ((W - 56) * i) / Math.max(1, points.length - 1), y = (v) => 12 + (Hh - pad - 24) * (1 - (v - lo) / span);
+  const W = 320, Hh = 140, pad = 18, vals = points.map((p) => p[1]), sc = niceScale(Math.min(...vals), Math.max(...vals), 4);
+  const x = (i) => GL + 4 + ((W - GL - 48) * i) / Math.max(1, points.length - 1), y = (v) => 12 + (Hh - pad - 14) * (1 - (v - sc.lo) / (sc.hi - sc.lo));
   const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ");
   const last = points.length - 1;
-  let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img"><line x1="4" x2="${W - 4}" y1="${Hh - pad}" y2="${Hh - pad}" class="axis"/>`;
+  let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img">${gridSvg(sc.ticks, y, W)}<line x1="${GL}" x2="${W - 4}" y1="${Hh - pad}" y2="${Hh - pad}" class="axis"/>`;
   s += `<path d="${d} L${x(last)},${Hh - pad} L${x(0)},${Hh - pad} Z" fill="${CH}" opacity=".1" class="area"/>`;
   s += `<path d="${d}" fill="none" stroke="${CH}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" pathLength="1" class="draw"/>`;
   s += `<circle cx="${x(last)}" cy="${y(points[last][1])}" r="4.5" fill="${CH}" stroke="var(--panel)" stroke-width="2" class="endpt"/>`;
-  s += `<text x="${x(last) + 8}" y="${y(points[last][1]) + 4}" class="val">${esc(fmt(points[last][1]))}</text>`;
+  s += `<text x="${x(last) + 7}" y="${y(points[last][1]) - 6}" class="val" text-anchor="middle">${esc(fmt(points[last][1]))}</text>`;
   s += `<text x="${x(0)}" y="${Hh - 4}" class="tick">${esc(points[0][0])}</text><text x="${x(last)}" y="${Hh - 4}" class="tick" text-anchor="end">${esc(points[last][0])}</text>`;
   return { svg: s + `</svg>`, pts: points.map((p, i) => ({ x: x(i), label: `${p[0]}: ${fmt(p[1])}` })) };
 }
 // bars that can go below zero (a day with more unfollows than follows); null = no count that day
 function signedBarsSvg(vals, labels, fmt = (v) => v, tickEvery = 1) {
-  const W = 320, Hh = 130, top = 14, bot = 18, n = vals.length, slot = (W - 8) / Math.max(1, n), bw = Math.max(1, Math.min(22, slot - (slot > 4 ? 2 : 0.5)));
-  const nums = vals.filter((v) => v != null), hi = Math.max(0, ...nums), lo = Math.min(0, ...nums), span = Math.max(1, hi - lo);
-  const y = (v) => top + ((Hh - top - bot) * (hi - v)) / span, y0 = y(0), mi = nums.length ? vals.indexOf(Math.max(...nums)) : -1;
-  let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img"><line x1="4" x2="${W - 4}" y1="${y0}" y2="${y0}" class="axis"/>`;
+  const W = 320, Hh = 140, top = 14, bot = 18, n = vals.length, slot = (W - GL - 4) / Math.max(1, n), bw = Math.max(1, Math.min(22, slot - (slot > 4 ? 2 : 0.5)));
+  const nums = vals.filter((v) => v != null), sc = niceScale(Math.min(0, ...nums), Math.max(0, ...nums));
+  const y = (v) => top + ((Hh - top - bot) * (sc.hi - v)) / (sc.hi - sc.lo), y0 = y(0), mi = nums.length ? vals.indexOf(Math.max(...nums)) : -1;
+  let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img">${gridSvg(sc.ticks, y, W)}<line x1="${GL}" x2="${W - 4}" y1="${y0}" y2="${y0}" class="axis"/>`;
   const pts = [];
   vals.forEach((v, i) => {
-    const cx = 4 + slot * i + slot / 2, x = cx - bw / 2;
+    const cx = GL + slot * i + slot / 2, x = cx - bw / 2;
     if (v != null && v !== 0) {
       const yv = y(v), h = Math.abs(yv - y0), r = Math.min(bw > 6 ? 4 : 1, h);
       s += v > 0
@@ -1567,7 +1578,7 @@ function signedBarsSvg(vals, labels, fmt = (v) => v, tickEvery = 1) {
         : `<path d="M${x},${y0} V${yv - r} Q${x},${yv} ${x + r},${yv} H${x + bw - r} Q${x + bw},${yv} ${x + bw},${yv - r} V${y0} Z" fill="${CH}" opacity=".55" class="cbar neg" style="--i:${i}"/>`;
     }
     if (i % tickEvery === 0) s += `<text x="${cx}" y="${Hh - 4}" class="tick" text-anchor="middle">${esc(labels[i])}</text>`;
-    if (i === mi && v > 0) s += `<text x="${Math.min(W - 20, Math.max(16, cx))}" y="${y(v) - 4}" class="val" text-anchor="middle">${esc(fmt(v))}</text>`;
+    if (i === mi && v > 0) s += `<text x="${Math.min(W - 20, Math.max(GL + 12, cx))}" y="${y(v) - 4}" class="val" text-anchor="middle">${esc(sgn(v))}</text>`;
     pts.push({ x: cx, label: `${labels[i]}: ${v == null ? "no count" : fmt(v)}` });
   });
   return { svg: s + `</svg>`, pts };
@@ -1610,9 +1621,9 @@ const h12 = (h) => { const x = ((h % 24) + 24) % 24; return `${x % 12 === 0 ? 12
 const t12 = (hf) => { const h = Math.floor(hf), m = Math.round((hf - h) * 60); return m ? `${h12(h).split(" ")[0]}:${String(m).padStart(2, "0")} ${h12(h).split(" ")[1]}` : h12(h); };
 // a day on a real clock: x = time of day (12 AM .. 12 AM), a dot on each count; gaps of more than an hour dashed
 function daySvg(pts) {   // pts: [{h (0..24), v, now?}]
-  const W = 320, Hh = 140, L = 8, R = 44, pad = 18, vals = pts.map((p) => p.v), lo = Math.min(...vals), hi = Math.max(...vals), span = Math.max(1, hi - lo);
-  const x = (h) => L + ((W - L - R) * h) / 24, y = (v) => 14 + (Hh - pad - 26) * (1 - (v - lo) / span);
-  let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img"><line x1="4" x2="${W - 4}" y1="${Hh - pad}" y2="${Hh - pad}" class="axis"/>`;
+  const W = 320, Hh = 140, L = GL + 2, R = 36, pad = 18, vals = pts.map((p) => p.v), sc = niceScale(Math.min(...vals), Math.max(...vals), 4);
+  const x = (h) => L + ((W - L - R) * h) / 24, y = (v) => 14 + (Hh - pad - 16) * (1 - (v - sc.lo) / (sc.hi - sc.lo));
+  let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img">${gridSvg(sc.ticks, y, W)}<line x1="${GL}" x2="${W - 4}" y1="${Hh - pad}" y2="${Hh - pad}" class="axis"/>`;
   for (const t of [0, 6, 12, 18, 24]) s += `<line x1="${x(t)}" x2="${x(t)}" y1="${Hh - pad}" y2="${Hh - pad + 3}" class="axis"/><text x="${x(t)}" y="${Hh - 4}" class="tick" text-anchor="${t === 0 ? "start" : t === 24 ? "end" : "middle"}">${h12(t)}</text>`;
   const area = `M${x(pts[0].h)},${Hh - pad} ` + pts.map((p) => `L${x(p.h).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ") + ` L${x(pts[pts.length - 1].h)},${Hh - pad} Z`;
   s += `<path d="${area}" fill="${CH}" opacity=".1" class="area"/>`;
@@ -1622,7 +1633,7 @@ function daySvg(pts) {   // pts: [{h (0..24), v, now?}]
   }
   pts.forEach((p, i) => { const last = i === pts.length - 1; s += `<circle cx="${x(p.h).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${last ? 4.5 : 3}" fill="${CH}" stroke="var(--panel)" stroke-width="${last ? 2 : 1}" class="endpt" style="animation-delay:${Math.round(300 + 700 * i / Math.max(1, pts.length - 1))}ms"/>`; });
   const lp = pts[pts.length - 1];
-  s += `<text x="${x(lp.h) + 7}" y="${y(lp.v) + 4}" class="val">${esc(Number(lp.v).toLocaleString())}</text>`;
+  s += `<text x="${Math.min(W - 18, x(lp.h) + 4)}" y="${y(lp.v) - 7}" class="val" text-anchor="middle">${esc(Number(lp.v).toLocaleString())}</text>`;
   return { svg: s + `</svg>`, pts: pts.map((p) => ({ x: x(p.h), label: `${p.now ? "now (" + t12(p.h) + ")" : p.h === 24 ? "11:59 PM" : h12(p.h)}: ${Number(p.v).toLocaleString()} followers` })) };
 }
 function followersCard(el, f) {
@@ -1653,18 +1664,18 @@ function followersCard(el, f) {
       lineTitle = "Followers through the day";
       const hv = [], hl = [], tips = [];
       const lastH = cur ? Math.floor(nowH) : 23;
-      for (let h = 0; h <= lastH; h++) {
-        const p0 = hrs.find((x) => x.h === h), p1 = h === lastH && endPt ? endPt : hrs.find((x) => x.h === h + 1);
+      for (let h = 0; h <= 23; h++) {
+        const p0 = h > lastH ? null : hrs.find((x) => x.h === h), p1 = h === lastH && endPt ? endPt : hrs.find((x) => x.h === h + 1);
         const v = p0 && p1 ? p1.v - p0.v : null;
         hv.push(v); hl.push(h % 3 === 0 ? h12(h).replace(" ", "") : "");
-        tips.push(`${h12(h)}–${h === lastH && cur ? "now" : h12(h + 1)}: ${v == null ? "not counted" : sgn(v)}`);
+        tips.push(`${h12(h)}–${h === lastH && cur ? "now" : h12(h + 1)}: ${h > lastH ? "still to come" : v == null ? "not counted" : sgn(v)}`);
       }
       if (hv.some((v) => v != null)) {
         bars = signedBarsSvg(hv, hl, (v) => `${sgn(v)} followers`, 1);
         bars.pts = bars.pts.map((p, i) => ({ ...p, label: tips[i] }));
         barTitle = "Gained each hour";
       }
-      const gap = hv.some((v) => v == null) && hrs.length;
+      const gap = hv.slice(0, lastH + 1).some((v) => v == null) && hrs.length;
       dayGap = gap ? "Dashed line / missing bars = hours that weren't counted (hour-by-hour counting started 08/12/2026 at 1 PM)." : "";
     } else {
       let buckets = [];                  // {label, tip, v, endV}
@@ -1939,13 +1950,14 @@ export function setupDashboard(root, menu, go = () => {}) {
     put($(".dbot"), `<div class="ctitle">Auto-reply</div>
       <div class="dtiles small">${tile(rep.today, "today")}${tile(rep.botReplies, "last 7 days")}${tile(rep.planned, "planned")}${tile(rep.botHidden, "hidden · 7 days")}</div>
       ${daily.some((d) => d.replies) ? chartBox("Replies per day", "Last 7 days", bars) : `<div class="hint" style="margin-top:6px">No auto-replies in the last 7 days yet - the chart fills in as the bot replies.</div>`}`, (el) => { if (daily.some((d) => d.replies)) chartTip(el.querySelector(".cwrap"), bars.pts); });
-    // ---- best times
-    if (bt && bt.ranked) {
-      const hours = Array.from({ length: 16 }, (_, i) => i + 8), score = Object.fromEntries(bt.ranked.map((r) => [r.hour, r.score]));
-      const tb = barsSvg(hours.map((h) => Math.round(score[h] || 0)), hours.map((h) => h12(h).replace(" ", "")), () => "best", 3);
-      put($(".dtimes"), chartBox("Best times to post", `Your best: ${bt.hours.map((h) => h12(h)).join(", ")}`, tb, `India time, worked out from how your last ${bt.basedOn} posts did at each hour. Tap a bar for details.`),
-        (el) => chartTip(el.querySelector(".cwrap"), tb.pts.map((p, i) => ({ ...p, label: `${h12(hours[i])} - ${score[hours[i]] ? (bt.hours.includes(hours[i]) ? "one of your best" : "ok") : "few posts"}` }))));
-    } else put($(".dtimes"), `<div class="ctitle">Best times to post</div><div class="hint">Not available right now.</div>`);
+    // ---- best times (26/12/2026: only what your own posts really did - no guessed bars)
+    if (bt && bt.byHour) {
+      const hours = Array.from({ length: 24 }, (_, h) => h), at = Object.fromEntries(bt.byHour.map((r) => [r.hour, r])), few = (h) => !at[h] || at[h].posts < 3;
+      const tb = barsSvg(hours.map((h) => (at[h] ? at[h].typical : 0)), hours.map((h) => h12(h).replace(" ", "")), (v) => v, 4, few);
+      const proven = bt.proven || [];
+      put($(".dtimes"), chartBox("Best times to post", proven.length ? `Your best: ${proven.map((h) => h12(h)).join(", ")}` : "Not enough posts at any one hour yet", tb, `How a typical post of yours did at each hour it was posted (likes + 2 × comments from others, India time), from ${bt.basedOn} posts older than 2 days. Faded bars = only 1 or 2 posts at that hour, too few to trust. No bar = you have not posted then. Tap a bar for details.`),
+        (el) => chartTip(el.querySelector(".cwrap"), tb.pts.map((p, h) => ({ ...p, label: `${h12(h)}: ${at[h] ? `${at[h].posts} post${at[h].posts === 1 ? "" : "s"} · typical ${at[h].typical.toLocaleString()}` : "no posts yet"}` }))));
+    } else put($(".dtimes"), `<div class="ctitle">Best times to post</div><div class="hint">${bt ? "Tap Refresh for new numbers." : "Not available right now."}</div>`);
     // ---- what's next
     const up = posts.filter((p) => p.status === "scheduled").sort((a, b) => a.publishAt - b.publishAt), failed = posts.filter((p) => p.status === "failed").length;
     const waiting = dmsWaiting, quota = stat && stat.publishingLimit;
@@ -1959,12 +1971,12 @@ export function setupDashboard(root, menu, go = () => {}) {
   function paintIns(ins) {
     const days = (ins.days || []).slice(-14), have = days.filter((x) => x.follows != null);
     if (have.length) {
-      const W = 320, Hh = 150, top = 14, bot = 18, nn = days.length, slot = (W - 8) / nn, bw = Math.min(14, slot - 4);
-      const hi = Math.max(1, ...have.map((x) => x.follows)), lo = Math.max(1, ...have.map((x) => x.unfollows || 0)), mid = top + ((Hh - top - bot) * hi) / (hi + lo);
-      const y = (v) => mid - ((mid - top) * v) / hi, yd = (v) => mid + ((Hh - bot - mid) * v) / lo;
-      let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img"><line x1="4" x2="${W - 4}" y1="${mid}" y2="${mid}" class="axis"/>`; const pts = [];
+      const W = 320, Hh = 150, top = 14, bot = 18, nn = days.length, slot = (W - GL - 4) / nn, bw = Math.min(14, slot - 4);
+      const sc = niceScale(-Math.max(0, ...have.map((x) => x.unfollows || 0)), Math.max(1, ...have.map((x) => x.follows)));
+      const at = (v) => top + ((Hh - top - bot) * (sc.hi - v)) / (sc.hi - sc.lo), mid = at(0), y = (v) => at(v), yd = (v) => at(-v);
+      let s = `<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img">${gridSvg(sc.ticks, at, W)}<line x1="${GL}" x2="${W - 4}" y1="${mid}" y2="${mid}" class="axis"/>`; const pts = [];
       days.forEach((x, i) => {
-        const cx = 4 + slot * i + slot / 2, bx = cx - bw / 2;
+        const cx = GL + slot * i + slot / 2, bx = cx - bw / 2;
         if (x.follows) { const t = y(x.follows), r = Math.min(4, mid - t); s += `<path d="M${bx},${mid} V${t + r} Q${bx},${t} ${bx + r},${t} H${bx + bw - r} Q${bx + bw},${t} ${bx + bw},${t + r} V${mid} Z" fill="#3ecf8e" class="cbar" style="--i:${i}"/>`; }
         if (x.unfollows) { const t = yd(x.unfollows), r = Math.min(4, t - mid); s += `<path d="M${bx},${mid} V${t - r} Q${bx},${t} ${bx + r},${t} H${bx + bw - r} Q${bx + bw},${t} ${bx + bw},${t - r} V${mid} Z" fill="#ff7a7a" class="cbar neg" style="--i:${i}"/>`; }
         if (i % 2 === (nn - 1) % 2) s += `<text x="${cx}" y="${Hh - 4}" class="tick" text-anchor="middle">${esc(md(x.date).split(" ")[0])}</text>`;
