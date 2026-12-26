@@ -1043,6 +1043,32 @@ export function setupAuto(root, menu) {
     } catch (e) { $(".astatus").innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
   }
 
+  // 26/12/2026 🪄: tell Gemma what you want ("write a shayari") - what it writes goes into the reply box
+  const ASK_BOX = `<div class="askbox"><div class="trh">🪄 Tell Gemma what you want</div>
+    <div class="askrow"><input class="inp asktext" type="text" maxlength="500" enterkeyhint="go" placeholder="e.g. write a shayari for them"><button class="btn small askgo">✨ Write</button></div>
+    <div class="hint askmsg"></div></div>`;
+  function bindAsk(box, it) {                    // box = the card that holds .rtext and .askbox
+    const inp = box.querySelector(".asktext"); if (!inp || !it) return;
+    const btn = box.querySelector(".askgo"), msg = box.querySelector(".askmsg"), rt = box.querySelector(".rtext");
+    const go = async () => {
+      const want = inp.value.trim(); if (!want) return inp.focus();
+      if (btn.disabled) return;
+      btn.disabled = true; btn.textContent = "✨ writing…"; msg.textContent = "";
+      const old = rt.value, en = box.querySelector(".entext"), oldEn = en ? en.value : "", wasAsked = box.dataset.asked || "";
+      try {
+        const d = await api("POST", "/api/ai/ask", { want, text: it.text, user: it.user, history: it.history || [], current: old, ...(it.langName ? { lang: it.langName, en: it.en } : {}) });
+        rt.value = `${it.user ? "@" + it.user + " " : ""}${d.reply}`;
+        rt.rows = Math.min(8, Math.max(rt.rows, d.reply.split("\n").length + 1));
+        box.dataset.asked = "1";
+        if (en) { en.value = d.means || ""; const m = box.querySelector(".means"); if (m) m.textContent = ""; }
+        msg.innerHTML = `Written in the reply box above - check it, then ✓ Approve.${!en && d.means ? `<br>🌐 English: ${esc(d.means)}` : ""} <button class="askundo">↩ Put back the old reply</button>`;
+        msg.querySelector(".askundo").onclick = () => { rt.value = old; if (en) en.value = oldEn; box.dataset.asked = wasAsked; msg.textContent = ""; };
+      } catch (e) { msg.textContent = e.message; }
+      btn.disabled = false; btn.textContent = "✨ Write";
+    };
+    btn.onclick = go;
+    inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } };
+  }
   function card(i) {
     const pic = i.thumb ? `<img class="athumb" src="${esc(i.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : "";
     const head = `<div style="display:flex;gap:10px">${pic}<div style="flex:1;min-width:0">
@@ -1058,6 +1084,7 @@ export function setupAuto(root, menu) {
         ${i.langName && i.action === "review" ? `<div class="trbox enbox"><div class="trh">✏️ The same reply in English - change it here, then tap Translate</div>
           <textarea class="inp entext" rows="2" placeholder="Write your reply in English…">${esc(i.means && !i.aiPending ? String(i.means).replace(/^@[\w.]+\s*/, "") : "")}</textarea>
           <div class="row"><button class="btn small trans">🌐 Translate to ${esc(i.langName)}</button></div><div class="hint means"></div></div>` : ""}
+        ${i.action === "review" ? ASK_BOX : ""}
         ${i.action === "review" || (i.ai && (i.alts || []).length) ? `<details class="more"${moreOpen.has(String(i.id)) ? " open" : ""}><summary>💡 More ideas${(i.alts || []).length ? ` · ${(i.alts || []).length}` : ""}<span class="arr">▾</span></summary>
         ${i.action === "review" ? `<div class="row"><button class="btn small aiagain">🤖 Another idea</button>${i.ruleReply && i.ruleReply !== i.reply ? `<button class="btn small simple">Simple: ${esc(String(i.ruleReply).replace(/^@[\w.]+\s*/, "").slice(0, 24))}</button>` : ""}</div>
         ${i.langName ? `<div class="alts fxideas"></div>` : ""}${!i.aiPending && !i.aiAsk && !i.langName && i.ai ? `<div class="alts">${(i.alts || []).length ? `<div class="trh">💡 Or tap one of these:</div>${i.alts.map((a) => `<button class="altbtn">${esc(String(a).replace(/^@[\w.]+\s*/, ""))}</button>`).join("")}` : i.altsPending ? `<div class="hint aiwait">💡 Gemma is writing 1 more idea… <button class="btn small refresh">↻ Refresh</button></div>` : ""}</div>` : ""}` : ""}
@@ -1276,6 +1303,7 @@ export function setupAuto(root, menu) {
           ${i.langName ? `<div class="trh lbl">💬 Reply in ${esc(i.langName)} - this is what gets posted</div>` : ""}
           <textarea class="inp rtext" rows="3">${esc(i.reply || "")}</textarea>
           ${i.langName && i.means ? `<div class="hint">🌐 English: ${esc(strip(i.means))}</div>` : ""}
+          ${ASK_BOX}
           ${ideas.length && !i.langName ? `<div class="alts"><div class="trh">💡 Or tap one:</div>${ideas.map((a) => `<button class="altbtn">${esc(strip(a))}</button>`).join("")}</div>` : ""}
           ${i.permalink ? `<a class="btn small ghost" href="${safeUrl(i.permalink)}" target="_blank" rel="noopener">↗ Open post</a>` : ""}
           ${NOTE_BTN}
@@ -1283,9 +1311,10 @@ export function setupAuto(root, menu) {
         <div class="rvacts"><button class="btn no">✗ Skip</button><button class="btn ghost later">Later</button><button class="btn primary ok">✓ Approve</button></div>
         <p class="hint" style="text-align:center">Swipe the card → to approve, ← to skip.</p>`;
       const c = S.body.querySelector(".rvcard"), rt = c.querySelector(".rtext");
+      bindAsk(c, i);
       c.querySelector(".fanbtn").onclick = () => openFan(i.user);
       c.querySelector(".noteit").onclick = (e) => addNote(e.target, noteOf(i));
-      c.querySelectorAll(".altbtn").forEach((x) => (x.onclick = () => { const old = strip(rt.value); rt.value = (i.user ? "@" + i.user + " " : "") + x.textContent; x.textContent = old; }));
+      c.querySelectorAll(".altbtn").forEach((x) => (x.onclick = () => { const old = strip(rt.value); rt.value = (i.user ? "@" + i.user + " " : "") + x.textContent; x.textContent = old; delete c.dataset.asked; }));
       const next = (dir) => {
         const go = () => { k++; paint(); };
         if (still() || !dir) return go();
@@ -1298,12 +1327,12 @@ export function setupAuto(root, menu) {
           .catch((e) => alert(`@${who}: ${e.message}`));
         done++; next(dir);
       };
-      S.body.querySelector(".ok").onclick = () => { if (!rt.value.trim()) return rt.focus(); send("approve", { reply: rt.value }, 1); };
+      S.body.querySelector(".ok").onclick = () => { if (!rt.value.trim()) return rt.focus(); send("approve", { reply: rt.value, asked: c.dataset.asked === "1" }, 1); };
       S.body.querySelector(".no").onclick = () => send("skip", {}, -1);
       S.body.querySelector(".later").onclick = () => next(0);
       if (!still()) {
         let x0 = null, y0 = 0, dx = 0, side = false;
-        c.addEventListener("touchstart", (e) => { if (e.target.closest("textarea, button, a, .selectable, .convh")) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; side = false; }, { passive: true });
+        c.addEventListener("touchstart", (e) => { if (e.target.closest("textarea, input, button, a, .selectable, .convh")) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; side = false; }, { passive: true });
         c.addEventListener("touchmove", (e) => {
           if (x0 == null) return; const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
           if (!side) { if (Math.abs(my) > 12) { x0 = null; return; } if (Math.abs(mx) > 14) side = true; else return; }
@@ -1379,7 +1408,7 @@ export function setupAuto(root, menu) {
             catch (e) { await gone; land(el, dest); throw e; }
           };
           b(".ok", async () => {
-            const r = await quick("planned", () => op("approve", { reply: el.querySelector(".rtext").value }));
+            const r = await quick("planned", () => op("approve", { reply: el.querySelector(".rtext").value, asked: el.dataset.asked === "1" }));
             if (r && r.holdUntil) undoBar(`✓ Approved @${r.user} - goes out after 2 min`, async () => { await inLine(() => api("POST", `/api/auto/items/${r.id}/unapprove?${profiles.q()}`)); status(); if (tab === "review") load(); });
           });
           b(".no", async () => { const r = await quick("skipped", () => op(el.querySelector(".now") ? "cancel" : "skip")); if (r && r.fallback) setTimeout(() => { alert("Skipped ✓ - their next-best comment on this post was picked instead (see Planned / Needs OK)"); load(); }, 50); });
@@ -1427,7 +1456,9 @@ export function setupAuto(root, menu) {
           });
           b(".rm-btn", async () => { await op("remove"); await slideOut(el); el.remove(); status(); if (!root.querySelector(".aitem")) load(); });           // list only, the reply stays on Instagram
           const it = items.find((x) => String(x.id) === String(id));
+          bindAsk(el, it);
           b(".aiagain", async () => {                                 // a fresh Gemma idea (nothing is posted)
+            delete el.dataset.asked;
             const btn = el.querySelector(".aiagain"); btn.disabled = true; btn.textContent = "🤖 thinking…";
             try {
               const d = await api("POST", "/api/ai/draft", { kind: "comment", text: it ? it.text : "", user: it ? it.user : "", history: it && it.history ? it.history : [], ...(it && it.langName ? { lang: it.langName, en: it.en } : {}),
@@ -1467,7 +1498,7 @@ export function setupAuto(root, menu) {
           el.querySelectorAll(".altbtn").forEach((x) => (x.onclick = () => {         // tap a suggestion: it goes into the reply box (the old text takes its place)
             if (en) { const old = en.value; en.value = x.textContent; x.textContent = old || x.textContent; if (mn) mn.textContent = "Suggestion added in English - tap 🌐 Translate to put it in the reply above"; return; }
             const rt2 = el.querySelector(".rtext"), at = it && it.user ? "@" + it.user + " " : "", old = rt2.value.replace(/^@[\w.]+\s*/, "");
-            rt2.value = at + x.textContent; x.textContent = old;
+            rt2.value = at + x.textContent; x.textContent = old; delete el.dataset.asked;
           }));
           b(".simple", async () => {
             if (!(it && it.ruleReply)) return;
@@ -1475,7 +1506,7 @@ export function setupAuto(root, menu) {
               en.value = String(it.ruleReply).replace(/^@[\w.]+\s*/, "");
               if (mn) mn.textContent = "Suggestion added in English - tap 🌐 Translate to put it in the reply above";
               en.focus(); en.scrollIntoView({ block: "center", behavior: "smooth" });
-            } else el.querySelector(".rtext").value = it.ruleReply;
+            } else { el.querySelector(".rtext").value = it.ruleReply; delete el.dataset.asked; }
           });
   }
   root.querySelectorAll(".segs button").forEach((b) => (b.onclick = () => {
