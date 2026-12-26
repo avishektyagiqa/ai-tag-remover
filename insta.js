@@ -1969,7 +1969,8 @@ export function setupDashboard(root, menu, go = () => {}) {
   }
   // 14/12/2026: new followers vs unfollows per day, and who your audience is
   function paintIns(ins) {
-    const days = (ins.days || []).slice(-14), have = days.filter((x) => x.follows != null);
+    const ist = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);   // today has no count yet - no empty bar
+    const days = (ins.days || []).filter((x) => x.follows != null || x.date < ist).slice(-14), have = days.filter((x) => x.follows != null);
     if (have.length) {
       const W = 320, Hh = 150, top = 14, bot = 18, nn = days.length, slot = (W - GL - 4) / nn, bw = Math.min(14, slot - 4);
       const sc = niceScale(-Math.max(0, ...have.map((x) => x.unfollows || 0)), Math.max(1, ...have.map((x) => x.follows)));
@@ -1986,7 +1987,7 @@ export function setupDashboard(root, menu, go = () => {}) {
       const reach7 = days.slice(-7).reduce((a, x) => a + (x.reach || 0), 0), gone = days.filter((x) => x.follows == null).length;
       put($(".dgrow"), `<div class="ctitle">New followers vs unfollows</div>
         <div class="dtiles small">${tile("+" + sum("follows").toLocaleString(), "new · 7 days", "up")}${tile("-" + sum("unfollows").toLocaleString(), "left · 7 days", "down")}${tile((sum("unfollows") / Math.max(1, sum("follows")) * 100).toFixed(0) + "%", "left vs new")}${tile(n(reach7), "reached · 7 days")}</div>
-        ${chartBox("Per day", `Last ${days.length} days · tap a bar${gone ? ` · Instagram adds the last ${gone} day${gone > 1 ? "s" : ""} after ~2 days` : ""}`, c)}
+        ${chartBox("Per day", `Instagram's own days (not India time), so they can differ from the Followers card · last ${days.length} days · tap a bar${gone ? ` · Instagram adds the last ${gone} day${gone > 1 ? "s" : ""} after ~2 days` : ""}`, c)}
         <div class="legend"><span><i style="background:#3ecf8e"></i>new followers</span><span><i style="background:#ff7a7a"></i>unfollowed</span></div>`, (el) => chartTip(el.querySelector(".cwrap"), pts));
     } else put($(".dgrow"), `<div class="ctitle">New followers vs unfollows</div><div class="hint">${ins.errors && ins.errors.follows ? esc(ins.errors.follows) : "Instagram hasn't shared these numbers yet."}</div>`);
     // audience
